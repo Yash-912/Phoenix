@@ -15,7 +15,10 @@ pyflakes_checker = pytest.importorskip("pyflakes.checker")
 pyflakes_messages = pytest.importorskip("pyflakes.messages")
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-SKIPPED_PARTS = {"agentic", ".git", "__pycache__", ".phoenix_worktrees", "node_modules", ".venv", "venv"}
+SKIPPED_PARTS = {
+    "agentic", ".git", "__pycache__", ".phoenix_worktrees", ".claude", ".learn",
+    ".worktrees", ".test-deps", "node_modules", ".venv", "venv",
+}
 
 
 def _test_files():

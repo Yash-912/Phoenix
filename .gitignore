@@ -2,7 +2,7 @@
 .env
 .env.*
 !.env.example
-
+.claude
 # Python
 agentic/
 .venv/
@@ -25,3 +25,5 @@ __pycache__/
 # points tests and the API at a shared root instead of this checkout's.
 deployments/
 .worktrees/
+interview-prep/
+tasks/
