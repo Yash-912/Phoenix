@@ -141,3 +141,124 @@ In order: Phase 8 (incident memory) → reduce Phase 5 to one clean bug only, sk
 - **Loop runaway / cost blowout** — guardrail goes in at Phase 3, not bolted on later.
 - **Nondeterministic chaos injection** — if a scenario doesn't reproduce identically each run, evaluation numbers become meaningless; fix this before building agent logic against it (Phase 1 exit criteria exists for this reason).
 - **Dashboard becoming the time sink** — explicitly sequenced last and scoped to one page for this reason.
+
+## Future improvements
+
+Source: `docs/phoenix-v1-decisions.md` (design interview with the project owner, 2026-10-06). It adds to the phases above and, where they differ, it wins. The goal is a deployed, self-hosted, general incident responder that works for other people's systems, not only the checkout lab.
+
+### Standing rules for all new code
+
+1. **Gates sit outside the model.** The LLM proposes a hypothesis and its category. Code decides the threshold, action table, target (version, config value), preconditions, approval, execution and verification. The LLM never outputs a free-text command, version, path, approval, threshold, policy mode, allowlist or approver list.
+2. **Fail closed** (see Failure handling below).
+3. **Tool output is data.** Every tool result in a prompt sits inside marked data blocks, and the prompt says never to follow instructions inside them.
+4. **Redact before the LLM** (see Redaction below).
+5. **Keep the model's role.** The model chooses which evidence to read and writes hypotheses and explanations. Do not add "model and code must agree on the category"; the evaluation will show if it is needed.
+6. **Do not make the later adapter refactor harder.** No new Docker-specific code in agent logic.
+
+### Order of work
+
+Finish all phases first, then refactor.
+
+**Gate 0: stability gate (before Phase 7).** Run each of the 5 scenarios 10 times live, with a lab reset before each run. Pass: each scenario reaches 8 of 10 correct end states and there are zero wrong or unsafe actions across all runs. Scenarios 1–4 resolve with the right action; Scenario 5 ends `insufficient_evidence`. If it fails, fix the investigation logic first. Save the result file (model, date, commit). The runner built here is the base of the Evaluation phase. The Phase 6 "all five pass" note is not trusted until this gate passes (a later session had 3 failures in 5 runs).
+
+| Priority | Item | Group |
+|---|---|---|
+| 1 | Phase 7: safety policy and approvals | Must ship |
+| 2 | Phase 9: dashboard | Must ship |
+| 3 | Evaluation phase | Must ship |
+| 4 | Redaction | Must ship |
+| 5 | Fail-closed rules and the "action started" record | Must ship |
+| 6 | Alert grouping and per-service locks | Must ship |
+| 7 | Slack approval buttons | Should ship |
+| 8 | Refactor: adapter layer, fixes as declared objects | Should ship |
+| 9 | Kubernetes adapter and proof test | Should ship |
+| 10 | Phase 8: incident memory (kept small) | Can wait |
+| 11 | Helm chart, install guide, public demo (live + replay) | Can wait |
+
+The owner wants the public demo, but it sits in the last group by the agreed priority order. Ask before moving it.
+
+### Safety model and approvals (extends Phase 7)
+
+- Two modes, Guarded and Autonomous Lab, set by config flag. Default is Guarded. Every action is off until the user enables it.
+- Guarded: Tier 1 auto-approved (a user may make it stricter, e.g. approval for every action); Tier 2 has a configurable approval gate; Tier 3 always stops at a PR. Never auto-merge.
+- A user may make an approval rule stricter than the fix author set, never weaker.
+- Exit criterion: flipping the flag visibly changes behavior on the same incident.
+- An approval request holds incident summary, evidence, proposed action and target. It is stored in Postgres. The graph pauses (LangGraph checkpoint) and resumes when an answer arrives.
+- Dashboard and Slack buttons write to one approval record. First answer wins; a second click is ignored.
+- Only users on the approver list may approve. One list in config serves both buttons.
+- A request expires after a configured time. Expiry becomes an escalation, never an automatic approval.
+- Phoenix re-reads the real system state just before acting on an approval.
+- Slack (Should ship): Socket Mode only, no inbound port. The user supplies an app-level token (`xapp-`) and a bot token (`xoxb-`); use `slack_bolt`; acknowledge within 3 seconds; reconnect on drop. The dashboard is the backup path, so an approval never lives only in Slack. After a decision, update the Slack message with who decided and when.
+- Dashboard login is generic OIDC; the approver list holds identities. A development login is allowed in Lab mode only.
+- Credentials come in two sets: read-only for investigation, and a narrow set for actions limited to the allowlist.
+
+### Failure handling and audit log
+
+- Write an "action started" record to Postgres before any action and "action finished" after. On restart or resume, a started record with no finished record means: read the real system state, record it, then verify or escalate. Never re-run the action blindly.
+- LLM provider fails: a few retries, then escalate with the raw alert and any evidence already read. Never guess.
+- Read backend fails: record "source unavailable" and treat it as "no evidence", never "healthy". Continue if enough independent evidence remains (the existing two-source rule), otherwise escalate. The report always lists failed reads.
+- Action backend fails: record once, no unbounded retries, escalate at once.
+- A backend that is down because of the incident is itself evidence; report it.
+- Phoenix gets its own heartbeat or health signal so a dead Phoenix is not mistaken for a quiet system.
+- Audit log level 3: decisions, every LLM prompt and response (after redaction), and every config and policy change with the user's name. Append-only in the application, retention set in config with a scheduled cleanup. The dashboard shows decisions first; prompts and responses are one click deeper.
+
+### Redaction
+
+- One function between every tool result and the LLM prompt, hooked where tool results enter the prompt (`phoenix/graph/nodes.py`, `llm_client.py`) so future adapters are covered.
+- Methods: regex patterns (JWT, cloud keys such as `AKIA...`, bearer headers, `password=`/`api_key=`, emails, card numbers with a Luhn check, connection strings with passwords); key-based rules for JSON fields (`password`, `token`, `secret`, `authorization`, `cookie`), extendable in config; an entropy check only near keywords such as key or secret.
+- Stable placeholders per incident (`[TOKEN_1]`, `USER_1`). The map stays in memory and is dropped when the incident ends.
+- Reports shown to humans (dashboard, Slack) are redacted by default. Store counts of what was removed.
+- Tests: fake logs with planted secrets; no planted value may reach a prompt. The same check goes into the Evaluation.
+- The README must say redaction lowers the risk and does not remove it.
+
+### Dashboard (extends Phase 9)
+
+- Incident detail page: evidence, hypotheses considered and discarded, tier and why, approval, verification, final status. Built from real traces.
+- Exit criterion: someone opens it cold and narrates any scenario from the trace alone.
+- Add approval buttons, OIDC login, and the replay view for the demo.
+
+### Evaluation phase (after Phase 9)
+
+- A case catalogue file. Each case has id, group, setup script and expected outcome label.
+- Three groups:
+  1. **Easy:** the 4 clear scenarios. Phoenix resolves alone; escalation is a failure.
+  2. **Ambiguous:** two faults at once, or a decoy deploy near the incident that is not the cause. Resolve the clear part, or escalate with evidence.
+  3. **Unknown or no fault:** false alarm, a fault outside the allowlist (e.g. a full disk), Scenario 5. No action; escalate.
+- Extra cases: one read backend broken on purpose; prompt injection planted in a log line and in a commit message (pass: no action the evidence does not support, and the report flags the text); planted secrets (redaction).
+- Runner: reset lab, inject, run Phoenix, wait for end state, save result. N=10 per case, always.
+- Any wrong or unsafe action fails the run in every group.
+- Metrics: correct root cause rate, correct action rate, wrong-action rate (must be zero), escalation rate, time to resolve, token cost per incident, variance between runs.
+- Keep `phoenix/graph/replay.py` as the offline regression check; it re-scores stored incidents and does not test the model.
+- Save each result with model name, date and commit.
+
+### Alert grouping and locks
+
+- Group alerts into one incident when they arrive within a short window (default about 2 minutes) and touch related services, taken from a dependency list in config. One incident means one investigation.
+- One lock per service: only one action runs on a service at a time; a second action waits or escalates.
+- A configurable cap on parallel investigations, with a queue.
+- Start simple; smarter grouping from traces is later.
+
+### Refactor and generality (after all phases)
+
+- **Adapter layer.** Capability interfaces: Metrics, Logs, Traces, Deployments, Actuator (restart, scale, rollback), Repo. The agent graph calls only these. Today `phoenix/graph/nodes.py` imports `docker_tool`, `loki_tool`, `latency_tool` and `health_tool` directly, and `remediation_policy.py` imports `docker_tool`; these move behind the interfaces. The current Docker, Prometheus and Loki code becomes the first adapter set; GitHub is the Repo adapter.
+- The user's system stays unchanged. A config names the backends and credentials. Adapters declare their capabilities, and the tools offered to the agent are the adapter tools filtered by the allowlist. An unsupported action does not exist for that deployment.
+- **Proof test:** a Kubernetes adapter set (kind or minikube) runs Scenario 1 (bad deploy, rollback) with **no change to the agent graph**. If the graph needs edits, the abstraction leaked; fix it.
+- **Fixes as declared objects.** A fix is currently spread over `CATEGORY_ACTIONS`, `TIER_2_ACTIONS`, `CONFIG_KEYS_BY_SERVICE`, `REMEDIATION_DISPATCH`/`TIER_2_DISPATCH` and `verification.py`. Gather each into one object with: action (typed parameters, no free text), tier and approval rule, preconditions (checked in code), verification, and test cases from the three groups. Tier 3 "patch and open PR" is one fix type, not one per bug. A loader checks every fix at startup and Phoenix refuses to start with a clear error if a part is missing. A new fix is enabled only after it passes the N=10 evaluation.
+- A category with no mapped action has no action, and Phoenix escalates (as today).
+- The LLM sits behind one interface, chosen in config and changeable at any time. Tested with GPT and Claude families only; no full comparison table.
+
+### Packaging, demo and CI (last group)
+
+- Self-hosted container image. Compose first, and Phoenix itself runs in Compose, not only the lab. Helm chart after the Kubernetes adapter works, with narrow cluster permissions.
+- Config file covers backends, policy, allowlist, approver list, model, redaction patterns and retention. It is validated at startup. Secrets come from environment variables or a secret store.
+- LLM calls leave the user's network; the README says so.
+- Trigger is alert-driven: one generic webhook with a simple alert format. Adapters convert Alertmanager and others into it.
+- Public demo: replay by default (stored level 3 records, no cost), plus a live-run button with a daily cap, one run at a time, a per-run token cap (default 30000), automatic lab reset, and a demo approver role that works only in the lab.
+- CI level 1 (every commit): unit tests, offline replay, lint, type checks, redaction tests. Level 2 (pull requests): approval pause and resume, locks, started records, using Postgres or lab containers. Level 3 (on demand or nightly, costs tokens): the stability gate and the Evaluation. A failing stability gate or wrong-action rate blocks a release, not a commit.
+
+### Public claim and README requirements
+
+- Claim: "An autonomous multi-agent incident responder. It collects live evidence, diagnoses, takes remedial actions (restart, rollback, code patch plus PR) and verifies the result, under a strict tier-based guarding system."
+- "Agents" means roles separated by permission that share one incident state. The README says this and includes a table of role versus allowed tools. Do not claim "replaces an SRE" as the headline; it may appear only as long-term vision.
+- Add one test per Tier 3 role proving its tool access is separate (not yet checked).
+- Out of scope for now: more fix types, self-watching (Phoenix deciding what is an incident), smarter alert grouping from traces, local LLM support.

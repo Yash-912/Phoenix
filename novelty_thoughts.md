@@ -1,0 +1,1 @@
+hermes agent architecture to phoenix to keep learning about its method and ways to deal with new issues not in the current list 
