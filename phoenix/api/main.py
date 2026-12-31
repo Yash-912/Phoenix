@@ -6,13 +6,13 @@ from typing import Literal
 
 # pyrefly: ignore [missing-import]
 import psycopg
-from fastapi import FastAPI, Header, HTTPException, Path as PathParam
+from fastapi import Depends, FastAPI, Header, HTTPException, Path as PathParam, Query
 from fastapi.staticfiles import StaticFiles
 
 import db
 import incident_trace
 from phoenix.config import load_or_exit
-from schemas import AlertmanagerWebhookPayload, ApprovalDecision
+from schemas import AlertmanagerWebhookPayload, ApprovalDecision, DeploymentRecord
 
 
 @asynccontextmanager
@@ -169,6 +169,67 @@ def decide_approval(
         status_code=409,
         detail={"status": detail["status"], "result": "ignored: the first answer already won"},
     )
+
+
+# --- deployment markers ------------------------------------------------------
+# The user's deploy step records each deployment with one authenticated call. A marker
+# says what was deployed and in what order; it is never proof of what is running, and
+# nothing here can mark one good. Its own token, separate from the approval token, so a
+# credential that can approve actions cannot also rewrite the history rollback relies on.
+
+DEPLOYMENTS_TOKEN_ENV = "PHOENIX_DEPLOYMENTS_TOKEN"
+
+
+def require_deployments_token(authorization: str | None = Header(default=None)) -> None:
+    """Refuse unless the caller holds the deployments token. Runs before the body is read."""
+    token = os.environ.get(DEPLOYMENTS_TOKEN_ENV, "").strip()
+    if not token:
+        raise HTTPException(status_code=503, detail=f"deployments are disabled: {DEPLOYMENTS_TOKEN_ENV} is not set")
+    if not authorization or not hmac.compare_digest(authorization.encode(), f"Bearer {token}".encode()):
+        raise HTTPException(status_code=401, detail="missing or wrong deployments token")
+
+
+def _service_settings(app_: FastAPI, service: str):
+    """The service as phoenix.yaml lists it, or None. With no loaded configuration, refuse (503)."""
+    settings = getattr(app_.state, "settings", None)
+    if settings is None:
+        raise HTTPException(status_code=503, detail="the configuration is not loaded")
+    return next((s for s in settings.services if s.name == service), None)
+
+
+def _marker_view(row: dict) -> dict:
+    return {
+        "id": row["id"], "service": row["service"], "image": row["image"], "git_ref": row["git_ref"],
+        "config": row["config"], "state": row["state"], "recorded_at": row["recorded_at"],
+        "replaces": row["replaces_id"],
+    }
+
+
+@app.post("/deployments", status_code=201, dependencies=[Depends(require_deployments_token)])
+def record_deployment(body: DeploymentRecord):
+    service = _service_settings(app, body.service)
+    if service is None:
+        raise HTTPException(status_code=422, detail=f"unknown service {body.service!r}: it is not listed in phoenix.yaml")
+    unlisted = sorted(set(body.config) - set(service.config_keys))
+    if unlisted:
+        raise HTTPException(
+            status_code=422,
+            detail=f"config keys not listed for service {body.service!r}: {', '.join(unlisted)}",
+        )
+    try:
+        row = db.record_marker(body.service, body.image, body.git_ref, body.config)
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail=f"database unavailable: {type(exc).__name__}") from exc
+    return {"id": row["id"], "service": row["service"], "state": row["state"],
+            "recorded_at": row["recorded_at"], "replaces": row["replaces_id"]}
+
+
+@app.get("/deployments/{service}")
+def list_deployments(service: str, limit: int = Query(default=50, ge=1, le=500)):
+    """A service's markers, newest first. A read, open like the other reads."""
+    if _service_settings(app, service) is None:
+        raise HTTPException(status_code=404, detail=f"unknown service {service!r}")
+    return {"service": service, "markers": [_marker_view(row) for row in _read(db.list_markers, service, limit)]}
 
 
 # The page is plain files, served from the same origin as the API. Mounted last so it

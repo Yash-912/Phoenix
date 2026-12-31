@@ -7,7 +7,7 @@ examples/lab/ and is unmaintained. Two facts keep it from leaking back in:
 2. Phoenix's database initialisation creates only Phoenix's tables and roles.
 
 The one remaining coupling is the chaos/lib package (deployment history and the
-compose actuator). Three Phoenix modules still import it, and each entry in
+compose actuator). One Phoenix module still imports it, and each entry in
 CHAOS_LIB_ALLOWLIST names the ticket that removes it. The allowlist covers only
 the chaos.lib reference, not any other lab reference, and it must shrink to
 empty: a module that no longer references chaos.lib has to be taken off the list
@@ -23,8 +23,6 @@ INIT = PHOENIX / "db" / "init"
 
 # Module (path under phoenix/) -> the ticket that removes its chaos.lib dependency.
 CHAOS_LIB_ALLOWLIST = {
-    "tools/deploy_tool.py": "ticket 09 (deployment markers replace chaos.lib.deploy_tracker)",
-    "graph/replay.py": "ticket 09 (deployment markers replace chaos.lib.deploy_tracker)",
     "tools/remediation_tool.py": "tickets 13-16 (actuator replaces chaos.lib.deployer), ticket 22 removes the constants",
 }
 

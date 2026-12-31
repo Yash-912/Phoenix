@@ -1,6 +1,6 @@
-"""Change tools: read JSON deployment markers (read-only).
+"""Change tools: read deployment markers from Postgres (read-only).
 
-V1 uses local JSON files written by chaos scripts. No git required.
+The markers are recorded by the user's deploy step through POST /deployments.
 """
 
 from __future__ import annotations
@@ -10,8 +10,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from chaos.lib.deploy_tracker import get_recent_deployments as _get_recent
 from phoenix.graph.correlation import correlate_all, parse_timestamp
+from phoenix.graph.marker_store import MarkerStoreError, recent_markers as _get_recent
 
 # Set by the observer before each tool pass, from the incident being worked.
 # Module-level rather than a parameter because the tool's signature is the
@@ -52,5 +52,5 @@ def get_recent_deployments(service_name: str, limit: int = 10) -> dict:
             "incident_started_at": _incident_time_text(),
             "deployments": annotated,
         }
-    except OSError as exc:
+    except MarkerStoreError as exc:
         return {"status": "error", "error": str(exc)}

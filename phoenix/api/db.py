@@ -210,3 +210,42 @@ def decide_approval(approval_id: int, status: str, approver: str, channel: str) 
     if current[0] == "pending":
         return "expired", None
     return "already_decided", {"status": current[0]}
+
+
+# --- deployment markers ------------------------------------------------------
+# The INSERT never names the state column, so a new marker is always the table's default,
+# unverified: nothing that records a deployment can record it as good. The marker it
+# replaces is the service's newest one, found by the same statement, and the advisory
+# lock keeps two deploys of one service from both claiming the same predecessor.
+
+LOCK_SERVICE_MARKERS = "SELECT pg_advisory_xact_lock(hashtext(%(lock_key)s));"
+
+INSERT_MARKER = """
+INSERT INTO markers (service, image, git_ref, config, replaces_id)
+VALUES (
+    %(service)s, %(image)s, %(git_ref)s, %(config)s,
+    (SELECT id FROM markers WHERE service = %(service)s ORDER BY recorded_at DESC, id DESC LIMIT 1)
+)
+RETURNING id, service, state, recorded_at, replaces_id;
+"""
+
+LIST_MARKERS = """
+SELECT id, service, image, git_ref, config, state, recorded_at, replaces_id
+FROM markers WHERE service = %(service)s ORDER BY recorded_at DESC, id DESC LIMIT %(limit)s;
+"""
+
+
+def record_marker(service: str, image: str, git_ref: str | None, config: dict) -> dict:
+    """Insert one unverified marker and return its id, state, time and the id it replaced."""
+    with pool.connection() as conn:
+        conn.execute(LOCK_SERVICE_MARKERS, {"lock_key": f"markers:{service}"})
+        rows = _rows(conn, INSERT_MARKER, {
+            "service": service, "image": image, "git_ref": git_ref, "config": Jsonb(config),
+        })
+    return rows[0]
+
+
+def list_markers(service: str, limit: int) -> list[dict]:
+    """The service's markers, newest first."""
+    with pool.connection() as conn:
+        return _rows(conn, LIST_MARKERS, {"service": service, "limit": limit})
