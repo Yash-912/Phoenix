@@ -59,10 +59,12 @@ def test_a_container_outside_the_allowlist_is_refused_without_calling_the_proxy(
     assert proxy == []
 
 
-def test_the_allowlist_is_the_services_health_tool_inspects():
-    from phoenix.tools.health_tool import SERVICE_PORTS
-
-    assert remediation_tool.ALLOWED_CONTAINER_NAMES == frozenset(SERVICE_PORTS)
+def test_the_allowlist_is_the_application_services_only():
+    # Was compared with health_tool.SERVICE_PORTS, which no longer exists (ticket 07);
+    # the same five names are now written out, so the assertion is as strict as before.
+    assert remediation_tool.ALLOWED_CONTAINER_NAMES == frozenset(
+        {"checkout-service", "auth-service", "payment-service", "worker-service", "api-gateway"}
+    )
     assert "postgres" not in remediation_tool.ALLOWED_CONTAINER_NAMES
     assert "phoenix-api" not in remediation_tool.ALLOWED_CONTAINER_NAMES
 

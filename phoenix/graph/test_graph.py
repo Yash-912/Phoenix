@@ -27,8 +27,15 @@ from phoenix.graph import remediation_policy
 from phoenix.graph.llm_client import HypothesisDecision, ToolCallDecision
 from phoenix.graph.schemas import DiagnoserOutput, Hypothesis
 from phoenix.graph.state import AgentState
+from phoenix.tools.observer_fakes import observe
 
 SERVICE = "checkout-service"
+
+
+@pytest.fixture(autouse=True)
+def _the_services_these_tests_name_are_configured(monkeypatch, tmp_path):
+    """The policy takes a config key from phoenix.yaml: auth-service lists one, checkout-service none."""
+    observe(monkeypatch, tmp_path, [{"name": SERVICE}, {"name": "auth-service", "config_keys": ["DB_POOL_SIZE"]}])
 
 SERVICE_DOWN = {"status": "success", "text": "ServiceDown firing, up==0"}
 PANIC = {"status": "success", "text": "panic: index out of range, process exit 1"}

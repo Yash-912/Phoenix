@@ -25,8 +25,6 @@ import os
 
 import requests
 
-from phoenix.tools.health_tool import SERVICE_PORTS
-
 DOCKER_PROXY_URL = os.environ.get("DOCKER_PROXY_URL", "http://localhost:2375")
 
 ALLOWED_DOCKER_ACTIONS = {
@@ -35,11 +33,15 @@ ALLOWED_DOCKER_ACTIONS = {
     "resume_worker": {"method": "POST", "path": "/containers/{name}/unpause"},
 }
 
-# The container names a Tier 1 action may target: the application services
-# health_tool already knows how to inspect. postgres, phoenix-api and the
+# The container names a Tier 1 action may target. postgres, phoenix-api and the
 # observability containers are deliberately absent. Checked in _call_proxy so
 # every path to the proxy goes through it, not only the caller's choice.
-ALLOWED_CONTAINER_NAMES = frozenset(SERVICE_PORTS)
+# Transitional: this was health_tool's lab port table, moved here unchanged when
+# health_tool stopped keeping one (ticket 07). The actuator work (ticket 13) replaces
+# it with the configured services, and ticket 22 removes the constants.
+ALLOWED_CONTAINER_NAMES = frozenset({
+    "checkout-service", "auth-service", "payment-service", "worker-service", "api-gateway",
+})
 
 # Tier 2. Not reachable through _call_proxy -- see module docstring.
 ALLOWED_ROLLBACK_SERVICES = {"checkout-service"}

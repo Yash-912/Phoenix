@@ -222,8 +222,16 @@ def build_graph(checkpointer=None):
 
 
 if __name__ == "__main__":
-    incident_id = int(sys.argv[1]) if len(sys.argv) > 1 else 1
-    service_name = sys.argv[2] if len(sys.argv) > 2 else "checkout-service"
+    if len(sys.argv) < 3:
+        sys.exit("usage: python -m phoenix.graph.graph <incident id> <service name from phoenix.yaml>")
+    incident_id = int(sys.argv[1])
+    service_name = sys.argv[2]
+
+    # The tools take every name from phoenix.yaml, so it is loaded before anything runs.
+    from phoenix.config import load_or_exit
+    from phoenix.tools import observer_config
+
+    observer_config.configure(load_or_exit())
 
     # No checkpointer here: a one-shot run cannot be resumed, so a run that needs an
     # approval escalates. The watcher is the process that holds paused runs.

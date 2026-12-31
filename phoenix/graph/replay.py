@@ -27,11 +27,19 @@ from datetime import datetime
 from phoenix.graph import correlation, investigation, scoring, symptom
 from phoenix.graph.schemas import Hypothesis
 from phoenix.graph.state import AgentState
+from phoenix.tools import observer_config
 
 THRESHOLD = AgentState.model_fields["confidence_threshold"].default
 THIN_MARGIN = 0.05  # closer than this to the bar is a pass worth a second look
 
 _ANNOTATIONS = ("correlation", "delta_seconds", "in_window", "superseded_by", "incident_started_at")
+
+
+def _service_for_job(job: str) -> str | None:
+    try:
+        return observer_config.active().service_for_job(job)
+    except observer_config.NotConfiguredError:
+        return None
 
 
 def _moment(value) -> datetime | None:
@@ -104,8 +112,14 @@ def rescore_incident(
             rejections.extend(rejected)
         elif row["source"] == "query_prometheus" and isinstance(raw, dict):
             job = latency_tool.latency_read_job(row["summary"])
-            if job is not None:
-                measure = latency_fn(job, _epoch(row.get("collected_at")), onset)
+            # The job is the owning service's Prometheus job, which is not always its name.
+            # A job no configured service owns gets no measure, as in a live run, and any
+            # measure the run stored for it is dropped rather than trusted.
+            owner = _service_for_job(job) if job is not None else None
+            if job is not None and owner is None:
+                raw.pop("latency_measure", None)
+            if owner is not None:
+                measure = latency_fn(owner, _epoch(row.get("collected_at")), onset)
                 raw["latency_measure"] = measure
                 if isinstance(measure, dict) and measure.get("verdict") == "elevated_before_onset_only":
                     rejections.append({"source": "query_prometheus", "what": f"latency of {job}", "why": "elevated_before_onset_only"})
@@ -216,6 +230,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--json", dest="json_out", help="write the full results here")
     parser.add_argument("--offline", action="store_true", help="do not read Prometheus (latency and symptom unknown)")
     args = parser.parse_args(argv)
+
+    try:
+        observer_config.active()
+    except observer_config.NotConfiguredError:
+        from phoenix.config import load_or_exit
+
+        observer_config.configure(load_or_exit())
 
     labels = {int(k): v for k, v in json.load(open(args.labels, encoding="utf-8")).items()} if args.labels else {}
     rows = _load(args.incident)

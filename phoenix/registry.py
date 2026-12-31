@@ -32,6 +32,8 @@ class ResolvedService:
     prometheus_job: str
     alert_label_value: str
     log_selector: str  # the Loki selector with the service name filled in
+    health_url: str | None = None  # None when phoenix.yaml names none: nothing is guessed
+    business_url: str | None = None
 
 
 class ServiceRegistry:
@@ -59,6 +61,8 @@ class ServiceRegistry:
                 prometheus_job=s.prometheus_job,
                 alert_label_value=s.alert_label_value,
                 log_selector=log_selector(s),
+                health_url=s.health_url,
+                business_url=s.business_url,
             )
             for s in settings.services
         ))

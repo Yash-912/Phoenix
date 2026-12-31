@@ -87,3 +87,13 @@ def test_lookup_is_exact_never_a_guess(tmp_path, bad):
 def test_names_lists_configured_services_in_order(tmp_path):
     reg = _registry(tmp_path, [{"name": "b"}, {"name": "a"}])
     assert reg.names() == ("b", "a")
+
+
+def test_a_resolved_service_carries_its_probe_urls_or_none(tmp_path):
+    with_urls = {"name": "orders", "health_url": "http://orders:8000/health", "business_url": "http://orders:8000/o"}
+    registry = _registry(tmp_path, [with_urls, {"name": "plain"}])
+
+    assert registry.resolve("orders").health_url == "http://orders:8000/health"
+    assert registry.resolve("orders").business_url == "http://orders:8000/o"
+    assert registry.resolve("plain").health_url is None
+    assert registry.resolve("plain").business_url is None

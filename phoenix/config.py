@@ -101,6 +101,8 @@ class ServiceSettings:
     repo: RepoSettings | None
     queries: Mapping[str, str]  # overrides only
     selector: str | None  # override of the log selector template
+    health_url: str | None = None  # the service's own health endpoint; no default
+    business_url: str | None = None  # an endpoint that proves it serves traffic; no default
 
 
 @dataclass(frozen=True)
@@ -267,7 +269,7 @@ def _service(node, path):
         node, path,
         required=("name",),
         optional=("container", "compose_service", "prometheus_job", "alert_label_value",
-                  "restart", "config_keys", "repo", "queries", "selector"),
+                  "restart", "config_keys", "repo", "queries", "selector", "health_url", "business_url"),
     )
     name = _text(node["name"], _join(path, "name"))
     if not _NAME.match(name):
@@ -287,6 +289,10 @@ def _service(node, path):
         repo=_repo(node["repo"], _join(path, "repo")) if node.get("repo") is not None else None,
         queries=_templates(node.get("queries", {}), _join(path, "queries"), DEFAULT_QUERIES),
         selector=_template(node["selector"], _join(path, "selector")) if "selector" in node else None,
+        # No default on purpose: a URL guessed from the name would probe whatever happens to
+        # answer there, so a service without one has no health or business probe.
+        health_url=_url(node["health_url"], _join(path, "health_url")) if "health_url" in node else None,
+        business_url=_url(node["business_url"], _join(path, "business_url")) if "business_url" in node else None,
     )
 
 

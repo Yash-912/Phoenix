@@ -53,6 +53,17 @@ class ObserverConfig:
         template = self._services[service_name].queries.get(kind) or self.settings.queries[kind]
         return template.replace(SERVICE_PLACEHOLDER, service.prometheus_job)
 
+    def config_key(self, service_name: str) -> str | None:
+        """The one config key phoenix.yaml lists for the service, or None.
+
+        None when the service lists no key or more than one: a config check or rollback
+        has to know which key it is about, and with several it does not, so it refuses
+        rather than picks. Raises UnknownServiceError for a service not configured.
+        """
+        self.registry.resolve(service_name)
+        keys = self._services[service_name].config_keys
+        return keys[0] if len(keys) == 1 else None
+
     def log_selector(self, service_name: str) -> str:
         return self.registry.resolve(service_name).log_selector
 

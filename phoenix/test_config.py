@@ -259,3 +259,24 @@ def test_the_file_path_comes_from_phoenix_config_and_defaults_to_the_working_dir
     path = write(tmp_path, VALID)
     assert config.config_path({"PHOENIX_CONFIG": str(path)}) == path
     assert config.config_path({}).name == "phoenix.yaml"
+
+
+# ---- health_url and business_url: where verification probes a service --------------------
+
+
+def test_a_service_may_name_its_health_and_business_urls(tmp_path):
+    doc = mutated(lambda d: d["services"][0].update(
+        health_url="http://orders:8000/health", business_url="http://orders:8000/orders"))
+    svc = load(tmp_path, doc).services[0]
+    assert (svc.health_url, svc.business_url) == ("http://orders:8000/health", "http://orders:8000/orders")
+
+
+def test_the_urls_are_absent_when_not_written_and_never_derived(tmp_path):
+    svc = load(tmp_path, VALID).services[0]
+    assert svc.health_url is None and svc.business_url is None
+
+
+@pytest.mark.parametrize("key", ["health_url", "business_url"])
+@pytest.mark.parametrize("value", ["orders:8000/health", "ftp://orders/health", "", 8000, ["http://x"]])
+def test_a_probe_url_that_is_not_an_http_url_is_refused(tmp_path, key, value):
+    rejected(tmp_path, mutated(lambda d: d["services"][0].update({key: value})), f"services[0].{key}")

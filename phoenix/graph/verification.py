@@ -41,12 +41,15 @@ surface: verification adds a new kind of question without adding a new tool.
 """
 
 from phoenix.graph import scoring
+from phoenix.registry import UnknownServiceError
+from phoenix.tools import observer_config
 from phoenix.tools.docker_tool import get_container_state
 from phoenix.tools.health_tool import inspect_health
 from phoenix.tools.prometheus_tool import query_prometheus
 
 import math
 import os
+import re
 import time
 from datetime import datetime, timezone
 
@@ -123,22 +126,32 @@ SLOPE_TOLERANCE = 1024
 # more honest measure for this check: the leak being verified is a growing Python
 # dict in one process, so the process's resident set is the thing that grew.
 #
-# job= is the service name because prometheus.yml names each scrape job after
-# its target. Scoping on it is load-bearing rather than incidental -- it is what
-# makes "exactly one series" a real constraint instead of a formality, so the
+# The query itself is the configured "memory" query for the service (phoenix.yaml:
+# the default template, or the service's own override), filled with the service's
+# Prometheus job. Scoping on the job is load-bearing rather than incidental -- it is
+# what makes "exactly one series" a real constraint instead of a formality, so the
 # refusal in _single_sample keeps its meaning. Left unscoped, two services
 # exporting the same metric name would match, and reading an arbitrary one of them
 # is how a check ends up grading a restart on a series belonging to another service.
 MEMORY_METRIC = "process_resident_memory_bytes"
 
+_BARE_SELECTOR = re.compile(r"^[A-Za-z_:][A-Za-z0-9_:]*(\{[^{}]*\})?$")
+SUBQUERY_STEP = "15s"  # the scrape interval, which is what a plain range selector reads at
+
 
 def _memory_promql(service_name: str) -> str:
-    return f'{MEMORY_METRIC}{{job="{service_name}"}}'
+    """The configured memory query. Raises UnknownServiceError or NotConfiguredError."""
+    return observer_config.active().query("memory", service_name)
 
 
 def _slope_promql(service_name: str, window_seconds: int | None = None) -> str:
     window = f"{window_seconds}s" if window_seconds else f"{SLOPE_WINDOW_MINUTES}m"
-    return f'deriv({MEMORY_METRIC}{{job="{service_name}"}}[{window}])'
+    query = _memory_promql(service_name)
+    if _BARE_SELECTOR.match(query):
+        return f"deriv({query}[{window}])"
+    # An override that is an expression, not a bare selector, cannot take a range
+    # directly; a subquery at the scrape interval gives deriv the same samples.
+    return f"deriv(({query})[{window}:{SUBQUERY_STEP}])"
 
 
 def _single_sample(payload) -> float | None:
@@ -261,13 +274,10 @@ def _read_memory(service_name: str, window_seconds: int | None = None) -> dict:
     return {"bytes": bytes_now, "slope": slope_value, "window_seconds": window_seconds}
 
 
-# Where each service's business endpoint lives. A fixed map rather than a
-# convention, because "guess a port from the service name" would send traffic at
+# Where a service's business endpoint lives is phoenix.yaml's business_url for it,
+# never a convention: "guess a port from the service name" would send traffic at
 # whatever happens to be listening and read someone else's answer as this
 # service's. Absence is treated as an unreadable signal, never as a pass.
-BUSINESS_ENDPOINTS = {
-    "checkout-service": "http://localhost:8001/checkout",
-}
 
 # A redeploy needs a moment before the new process answers. Bounded rather than
 # retried indefinitely: an endpoint still failing after this is a real failure,
@@ -283,9 +293,13 @@ def _probe_business_endpoint(service_name: str) -> dict:
     so it is returned as an observation. Only an unreachable endpoint is an
     unreadable signal.
     """
-    url = BUSINESS_ENDPOINTS.get(service_name)
+    try:
+        url = observer_config.active().service(service_name).business_url
+    except (UnknownServiceError, observer_config.NotConfiguredError) as exc:
+        return {"status": "error", "error": f"no business endpoint known for {service_name!r}: {exc}"}
     if not url:
-        return {"status": "error", "error": f"no business endpoint known for {service_name!r}"}
+        return {"status": "error",
+                "error": f"no business endpoint known for {service_name!r}: no business_url is configured"}
 
     last_error = None
     for _ in range(DEPLOY_SETTLE_ATTEMPTS):
@@ -336,16 +350,16 @@ def _read_deploy(service_name: str) -> dict:
     }
 
 
-# Each configurable service's key name (as used across the policy/dispatch/tool
-# boundary) and the field its own /health JSON reports that key under. Kept
-# separate from remediation_policy.CONFIG_KEYS_BY_SERVICE /
-# CONFIG_HEALTH_FIELDS -- that module reads the same field to decide whether a
-# rollback is still needed, this one reads it to decide whether the rollback it
-# took worked, and the two questions are allowed to diverge even though today's
-# answer is the same field.
-CONFIG_SIGNALS: dict[str, dict[str, str]] = {
-    "auth-service": {"key": "DB_POOL_SIZE", "field": "db_pool_size"},
-}
+def config_health_field(key: str) -> str:
+    """The field a service's own /health JSON reports a config key under.
+
+    The convention is the key in lower case (POOL_SIZE is reported as pool_size). The
+    remediation policy reads the same field to decide whether a rollback is still
+    needed, and this module reads it to decide whether the rollback it took worked;
+    the two are separate callers of one convention. A service that reports the key
+    under another name has no readable signal, which is inconclusive, never a pass.
+    """
+    return key.lower()
 
 
 def _read_config(service_name: str) -> dict:
@@ -358,12 +372,16 @@ def _read_config(service_name: str) -> dict:
     particular is too fragile to probe by opening a database connection
     ourselves here, so this reads the number the process reports of itself.
     """
-    spec = CONFIG_SIGNALS.get(service_name)
-    if spec is None:
+    try:
+        key = observer_config.active().config_key(service_name)
+    except (UnknownServiceError, observer_config.NotConfiguredError) as exc:
+        return {"status": "error", "error": f"no config signal known for {service_name!r}: {exc}"}
+    if key is None:
         return {
             "status": "error",
-            "error": f"no config signal known for {service_name!r}",
+            "error": f"no config signal known for {service_name!r}: it does not list exactly one config key in phoenix.yaml",
         }
+    spec = {"key": key, "field": config_health_field(key)}
 
     health = inspect_health(service_name)
     app = health.get("app") if isinstance(health, dict) else None

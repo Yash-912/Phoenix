@@ -8,9 +8,18 @@ function of stored rows and needs no database or Prometheus."""
 
 from datetime import datetime, timedelta, timezone
 
+import pytest
+
 from phoenix.graph import replay
+from phoenix.tools.observer_fakes import observe
 
 ONSET = datetime(2026, 10, 5, 19, 9, 25, tzinfo=timezone.utc)
+
+
+@pytest.fixture(autouse=True)
+def _the_incidents_service_is_configured(monkeypatch, tmp_path):
+    """Replay maps a query's job back to a configured service, so the fixtures' service has to be one."""
+    observe(monkeypatch, tmp_path, [{"name": "payment-service"}, {"name": "billing", "prometheus_job": "billing-prod"}])
 
 
 def _incident(**fields) -> dict:

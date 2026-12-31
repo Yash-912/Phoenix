@@ -23,6 +23,8 @@ services:                           # a service that is not listed is invisible 
   - name: storefront
     container: shop-storefront-1    # any derived name can be overridden
     prometheus_job: storefront-app
+    health_url: http://storefront:8000/health    # probed by verification; none is guessed
+    business_url: http://storefront:8000/orders  # checked after a redeploy
     queries:                        # per-service query override
       error_rate: 'rate(storefront_errors_total{job="{service}"}[5m])'
 
