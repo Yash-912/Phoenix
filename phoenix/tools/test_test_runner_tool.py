@@ -5,6 +5,9 @@ from pathlib import Path
 
 import phoenix.tools.test_runner_tool as test_runner_tool
 import phoenix.tools.worktree_tool as worktree_tool
+import pytest
+
+pytestmark = pytest.mark.usefixtures("sample_repo")
 
 
 def test_discover_tests_for_finds_the_real_payment_service_test_generically():

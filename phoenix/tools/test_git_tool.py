@@ -3,6 +3,9 @@ refusal paths that keep a ref/path from ever reaching the subprocess as
 something other than a ref/path."""
 
 import phoenix.tools.git_tool as git_tool
+import pytest
+
+pytestmark = pytest.mark.usefixtures("sample_repo")
 
 
 def test_get_git_commits_returns_real_history():

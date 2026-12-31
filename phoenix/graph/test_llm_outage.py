@@ -25,6 +25,8 @@ from phoenix.graph.llm_client import (
 from phoenix.graph.schemas import DiagnoserOutput, Hypothesis
 from phoenix.graph.state import AgentState
 
+pytestmark = pytest.mark.usefixtures("sample_repo")
+
 SERVICE = "checkout-service"
 
 

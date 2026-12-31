@@ -28,8 +28,8 @@ CHAOS_LIB_ALLOWLIST = {
     "tools/remediation_tool.py": "tickets 13-16 (actuator replaces chaos.lib.deployer), ticket 22 removes the constants",
 }
 
-# Paths under phoenix/ the reference scan skips, each removed by ticket 22.
-UNSCANNED_SAMPLE_DATA = ("api/fixtures/",)
+# Paths under phoenix/ the reference scan skips: canned dashboard data and the sample repo the tool tests build, both replaced by ticket 22.
+UNSCANNED_SAMPLE_DATA = ("api/fixtures/", "tools/sample_repo/")
 
 LAB_PACKAGES ={"chaos", "examples"}
 LAB_SERVICES = "api-gateway|auth-service|demo-checkout|payment-service|worker-service"

@@ -20,6 +20,9 @@ import phoenix.graph.tier3_nodes as tier3_nodes
 from phoenix.graph.llm_client import DefectDecision, ToolCallDecision
 from phoenix.graph.schemas import CodeDefect, Hypothesis
 from phoenix.graph.state import AgentState
+import pytest
+
+pytestmark = pytest.mark.usefixtures("sample_repo")
 
 CONTEXT = {
     "top_level": ["chaos/", "deployments/", "phoenix/", "services/", "README.md"],

@@ -2,6 +2,9 @@
 PRD names, proven against real file content rather than mocked structures."""
 
 import phoenix.tools.patch_tool as patch_tool
+import pytest
+
+pytestmark = pytest.mark.usefixtures("sample_repo")
 
 PAYMENT_APP = "services/payment-service/app.py"
 

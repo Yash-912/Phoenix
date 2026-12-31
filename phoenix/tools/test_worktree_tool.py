@@ -12,6 +12,8 @@ import pytest
 
 import phoenix.tools.worktree_tool as worktree_tool
 
+pytestmark = pytest.mark.usefixtures("sample_repo")
+
 
 def _throwaway_branch() -> str:
     return f"phoenix/test-{uuid.uuid4().hex[:12]}"

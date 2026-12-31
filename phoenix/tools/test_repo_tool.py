@@ -54,7 +54,7 @@ def test_search_repository_rejects_an_empty_query():
     assert result["status"] == "error"
 
 
-def test_search_repository_finds_a_real_known_string():
+def test_search_repository_finds_a_real_known_string(sample_repo):
     result = repo_tool.search_repository("_find_charge_slow", path="services/payment-service")
 
     assert result["status"] == "ok"
@@ -72,20 +72,20 @@ def test_search_repository_never_returns_a_match_outside_the_scoped_path():
 # --- where a service's code lives ---------------------------------------------------------
 
 
-def test_a_service_whose_directory_exists_resolves_to_it():
+def test_a_service_whose_directory_exists_resolves_to_it(sample_repo):
     assert repo_tool.service_source_dir("payment-service") == "services/payment-service"
 
 
-def test_a_service_with_no_directory_resolves_to_nothing():
+def test_a_service_with_no_directory_resolves_to_nothing(sample_repo):
     assert repo_tool.service_source_dir("no-such-service") is None
 
 
-def test_a_service_name_that_could_escape_or_nest_is_never_resolved():
+def test_a_service_name_that_could_escape_or_nest_is_never_resolved(sample_repo):
     for name in ("", "..", "../phoenix", "services/payment-service", "payment-service/..", "/etc", "a b"):
         assert repo_tool.service_source_dir(name) is None, name
 
 
-def test_the_context_names_the_service_directory_and_lists_its_source_files():
+def test_the_context_names_the_service_directory_and_lists_its_source_files(sample_repo):
     ctx = repo_tool.repo_context("payment-service")
 
     assert ctx["service_dir"] == "services/payment-service"
@@ -93,14 +93,14 @@ def test_the_context_names_the_service_directory_and_lists_its_source_files():
     assert not any("__pycache__" in f for f in ctx["service_files"])
 
 
-def test_the_context_shows_the_top_level_layout_without_excluded_or_hidden_entries():
+def test_the_context_shows_the_top_level_layout_without_excluded_or_hidden_entries(sample_repo):
     top = repo_tool.repo_context("payment-service")["top_level"]
 
     assert "services/" in top and "phoenix/" in top
     assert "agentic/" not in top and ".git/" not in top and "__pycache__/" not in top
 
 
-def test_a_service_with_no_directory_still_gets_the_layout():
+def test_a_service_with_no_directory_still_gets_the_layout(sample_repo):
     ctx = repo_tool.repo_context("no-such-service")
 
     assert ctx["service_dir"] is None
@@ -108,7 +108,7 @@ def test_a_service_with_no_directory_still_gets_the_layout():
     assert "services/" in ctx["top_level"]
 
 
-def test_a_long_file_list_is_capped_and_says_so(monkeypatch):
+def test_a_long_file_list_is_capped_and_says_so(sample_repo, monkeypatch):
     monkeypatch.setattr(repo_tool, "MAX_LAYOUT_FILES", 1)
 
     ctx = repo_tool.repo_context("payment-service")
@@ -120,7 +120,7 @@ def test_a_long_file_list_is_capped_and_says_so(monkeypatch):
 # --- a wrong path says what the right one probably is -------------------------------------
 
 
-def test_a_path_with_underscores_for_hyphens_is_pointed_at_the_real_directory():
+def test_a_path_with_underscores_for_hyphens_is_pointed_at_the_real_directory(sample_repo):
     result = repo_tool.search_repository("slow", path="payment_service")
 
     assert result["status"] == "error"
@@ -128,14 +128,14 @@ def test_a_path_with_underscores_for_hyphens_is_pointed_at_the_real_directory():
     assert "services/payment-service" in result["error"]
 
 
-def test_a_shortened_service_name_is_pointed_at_the_real_directory():
+def test_a_shortened_service_name_is_pointed_at_the_real_directory(sample_repo):
     result = repo_tool.search_repository("leak", path="worker")
 
     assert result["status"] == "error"
     assert "services/worker-service" in result["error"]
 
 
-def test_a_misspelled_directory_inside_a_real_one_keeps_the_rest_of_the_path():
+def test_a_misspelled_directory_inside_a_real_one_keeps_the_rest_of_the_path(sample_repo):
     result = repo_tool.read_file("services/payment_service/app.py")
 
     assert result["status"] == "error"
@@ -150,7 +150,7 @@ def test_a_path_with_no_plausible_match_gets_no_suggestion():
     assert "did you mean" not in result["error"].lower()
 
 
-def test_a_suggestion_is_always_a_path_that_exists():
+def test_a_suggestion_is_always_a_path_that_exists(sample_repo):
     for guess in ("payment_service", "worker", "payment", "services/payment_service/app.py"):
         for suggested in repo_tool.suggest_paths(guess):
             assert (repo_tool.REPO_ROOT / suggested).exists(), (guess, suggested)

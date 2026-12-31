@@ -18,6 +18,8 @@ from phoenix.graph.llm_client import DefectDecision, PatchDecision, ToolCallDeci
 from phoenix.graph.schemas import CodeDefect, Hypothesis, PatchProposal
 from phoenix.graph.state import AgentState
 
+pytestmark = pytest.mark.usefixtures("sample_repo")
+
 SERVICE = "payment-service"
 
 
