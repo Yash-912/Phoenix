@@ -59,8 +59,9 @@ def _no_database_url_leak(monkeypatch):
 
 # ---- a throwaway repository for the tests of the repository tools ----------------------------
 #
-# repo_tool, patch_tool, git_tool, worktree_tool, github_tool and test_runner_tool all work
-# against REPO_ROOT, which is Phoenix's own checkout. Their tests used to read the lab's
+# repo_tool and git_tool work on the clone named by a service's repo block; patch_tool,
+# worktree_tool, github_tool and test_runner_tool still work against a module-level REPO_ROOT,
+# which is Phoenix's own checkout until ticket 20 moves them. Their tests used to read the lab's
 # services/ directory from it. The lab now lives under examples/ and is unmaintained, so those
 # tests build their own small repository instead: a copy of phoenix/tools/sample_repo (three
 # small service apps) with a few commits and two test files that name the services.
@@ -118,17 +119,63 @@ def _sample_repo_template(tmp_path_factory):
 
 
 @pytest.fixture
-def sample_repo(_sample_repo_template, tmp_path, monkeypatch):
-    """A fresh repository standing in for Phoenix's checkout, wired into every repository tool."""
+def write_phoenix_config(tmp_path, monkeypatch):
+    """Write a phoenix.yaml listing the given services and point PHOENIX_CONFIG at it.
+
+    `services` maps a service name to its repo block (a dict) or None for a service with no
+    repo block. The file is otherwise the smallest valid one, so a test can say which services
+    exist and where their code is without restating the rest of the schema.
+    """
+    import yaml
+
+    def write(services):
+        entries = []
+        for name, repo in services.items():
+            entry = {"name": name}
+            if repo is not None:
+                entry["repo"] = {"install_command": "pip install -r requirements.txt",
+                                 "test_command": "pytest", **repo}
+            entries.append(entry)
+        doc = {
+            "backends": {
+                "prometheus": "http://prometheus:9090",
+                "loki": "http://loki:3100",
+                "compose": {"project": "shop", "file": "/compose/docker-compose.yml"},
+            },
+            "services": entries,
+            "actuator": {"driver": "builtin", "url": "http://actuator:8080", "token_env": "PHOENIX_ACTUATOR_TOKEN"},
+        }
+        path = tmp_path / "config" / "phoenix.yaml"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(yaml.safe_dump(doc), encoding="utf-8")
+        monkeypatch.setenv("PHOENIX_CONFIG", str(path))
+        monkeypatch.setenv("PHOENIX_ACTUATOR_TOKEN", "test-token")
+        return path
+
+    return write
+
+
+@pytest.fixture
+def sample_repo(_sample_repo_template, tmp_path, monkeypatch, write_phoenix_config):
+    """A fresh repository standing in for a user's clone, with three services configured against it.
+
+    The Tier 3 read tools (repository search, file read, git history) take their clone from the
+    service's repo block, so phoenix.yaml lists payment-service, worker-service and auth-service,
+    each with its own folder under services/ as the source folder. The patch, worktree, GitHub and
+    test-runner tools still compute a module-level REPO_ROOT (ticket 20 moves them), so those are
+    pointed at the clone as before.
+    """
     repo = (tmp_path / "repo").resolve()
     shutil.copytree(_sample_repo_template, repo)
 
-    from phoenix.tools import (
-        git_tool, github_tool, patch_tool, repo_tool, test_runner_tool, worktree_tool,
-    )
+    from phoenix.tools import github_tool, patch_tool, test_runner_tool, worktree_tool
 
-    for module in (git_tool, github_tool, patch_tool, repo_tool, test_runner_tool, worktree_tool):
+    for module in (github_tool, patch_tool, test_runner_tool, worktree_tool):
         monkeypatch.setattr(module, "REPO_ROOT", repo)
     monkeypatch.setattr(worktree_tool, "WORKTREE_PARENT", repo / ".phoenix_worktrees")
     monkeypatch.setattr(test_runner_tool, "TEST_DIR", repo / "phoenix")
+    write_phoenix_config({
+        name: {"path": str(repo), "source_dir": f"services/{name}"}
+        for name in ("payment-service", "worker-service", "auth-service")
+    })
     return repo

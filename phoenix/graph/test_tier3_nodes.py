@@ -77,7 +77,7 @@ def test_investigation_loop_stops_at_the_iteration_cap(monkeypatch):
         CodeDefect(defect_found=False, description="n/a", fix_approach="n/a", confidence_rationale="n/a"), 0
     ))
     monkeypatch.setattr(tier3_nodes, "record_audit", lambda *a, **k: None)
-    monkeypatch.setitem(tier3_nodes.TOOL_DISPATCH_TIER3, "search_repository", lambda args: {"status": "ok", "matches": []})
+    monkeypatch.setitem(tier3_nodes.TOOL_DISPATCH_TIER3, "search_repository", lambda args, scope: {"status": "ok", "matches": []})
 
     state = _state(max_tier3_iterations=3)
     tier3_nodes.code_investigator_node(state)
