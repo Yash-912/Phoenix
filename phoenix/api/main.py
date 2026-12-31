@@ -11,6 +11,7 @@ from fastapi.staticfiles import StaticFiles
 
 import db
 import incident_trace
+import intake
 from phoenix.config import load_or_exit
 from schemas import AlertmanagerWebhookPayload, ApprovalDecision
 
@@ -33,22 +34,45 @@ app = FastAPI(title="Phoenix API", lifespan=lifespan)
 
 @app.post("/webhooks/alertmanager")
 def receive_alertmanager_webhook(payload: AlertmanagerWebhookPayload):
+    """Open an incident only for a listed service and an allowlisted alert name.
+
+    Every other alert is stored as ignored with its reason and never reaches an
+    investigation. The response is a success either way: an alert Phoenix will not touch
+    is not an error, and Alertmanager must not retry it. A resolved notification for an
+    ignored alert changes nothing, because no incident was ever opened for it.
+    """
+    settings = getattr(app.state, "settings", None)
+    if settings is None:
+        # Without the configuration nothing can be classified, so nothing may be opened.
+        raise HTTPException(status_code=503, detail="phoenix.yaml is not loaded")
+
     results = []
     for alert in payload.alerts:
-        service_name = alert.labels["service"]
-        alertname = alert.labels["alertname"]
+        decision = intake.classify(alert.labels, settings)
         severity = alert.labels.get("severity", "unknown")
 
-        if alert.status == "firing":
+        if not decision.accept:
+            if alert.status == "firing":
+                db.record_ignored_alert(
+                    decision.service_name, decision.alertname, severity, decision.reason,
+                    alert.model_dump(mode="json"),
+                )
+            results.append({"ignored": True, "reason": decision.reason})
+        elif alert.status == "firing":
             incident_id, created = db.upsert_active_incident(
-                service_name, alertname, severity, alert.model_dump(mode="json")
+                decision.service_name, decision.alertname, severity, alert.model_dump(mode="json")
             )
             results.append({"incident_id": incident_id, "created": created})
         elif alert.status == "resolved":
-            incident_id = db.resolve_incident(service_name, alertname)
+            incident_id = db.resolve_incident(decision.service_name, decision.alertname)
             results.append({"incident_id": incident_id, "resolved": incident_id is not None})
 
     return {"processed": len(results), "results": results}
+
+
+@app.get("/alerts/ignored")
+def ignored_alerts(limit: int = 200):
+    return {"ignored": _read(db.list_ignored_alerts, max(1, min(limit, 500)))}
 
 
 @app.get("/incidents")
