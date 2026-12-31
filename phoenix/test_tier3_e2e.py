@@ -19,6 +19,13 @@ DATABASE_URL reachable, and `gh` authenticated with repo scope.
 import os
 import time
 
+# llm_client reads these at import; without placeholders this module fails to
+# collect (even when deselected) unless another module happened to set them.
+# Real values in the environment win.
+os.environ.setdefault("LLM_BASE_URL", "http://localhost:1/v1")
+os.environ.setdefault("LLM_API_KEY", "test-key")
+os.environ.setdefault("LLM_MODEL", "test-model")
+
 import pytest
 import requests
 
@@ -26,10 +33,10 @@ from phoenix.graph.graph import build_graph
 from phoenix.graph.persist import close_persistence, list_unhandled_incidents, max_incident_id
 from phoenix.graph.state import AgentState
 
-pytestmark = pytest.mark.skipif(
+pytestmark = [pytest.mark.live, pytest.mark.skipif(
     os.environ.get("PHOENIX_RUN_TIER3_E2E") != "1",
     reason="Tier 3 E2E tests open real PRs against the real repo; opt in with PHOENIX_RUN_TIER3_E2E=1",
-)
+)]
 
 PAYMENT_URL = "http://localhost:8003"
 WORKER_URL = "http://localhost:8004"

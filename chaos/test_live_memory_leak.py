@@ -21,10 +21,10 @@ import time
 import pytest
 import requests
 
-pytestmark = pytest.mark.skipif(
+pytestmark = [pytest.mark.live, pytest.mark.skipif(
     os.environ.get("PHOENIX_RUN_CHAOS_LIVE") != "1",
     reason="live chaos test; opt in with PHOENIX_RUN_CHAOS_LIVE=1 against the running lab",
-)
+)]
 
 WORKER_URL = "http://localhost:8004"
 NORMAL_CACHE_CAP = 100  # services/worker-service/app.py _CACHE_MAX_SIZE

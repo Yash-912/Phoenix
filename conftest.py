@@ -41,3 +41,17 @@ def _reset_incident_onset():
     deploy_tool.set_incident_started_at(None)
     yield
     deploy_tool.set_incident_started_at(None)
+
+
+@pytest.fixture(autouse=True)
+def _no_database_url_leak(monkeypatch):
+    """Keep a placeholder DATABASE_URL from leaking into graph tests.
+
+    Some api test modules os.environ.setdefault a DATABASE_URL pointing at a
+    closed port at import time (they need it for phoenix.api.db). Collection
+    imports every module first, so that placeholder is then set for the whole
+    process, and every graph test that writes a trail waits out a connection
+    pool timeout against it: the offline suite went from about a second per
+    graph test to about sixteen. Tests that want a database set their own.
+    """
+    monkeypatch.delenv("DATABASE_URL", raising=False)

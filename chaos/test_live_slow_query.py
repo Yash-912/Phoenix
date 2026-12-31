@@ -21,10 +21,10 @@ import time
 import pytest
 import requests
 
-pytestmark = pytest.mark.skipif(
+pytestmark = [pytest.mark.live, pytest.mark.skipif(
     os.environ.get("PHOENIX_RUN_CHAOS_LIVE") != "1",
     reason="live chaos test; opt in with PHOENIX_RUN_CHAOS_LIVE=1 against the running lab",
-)
+)]
 
 PAYMENT_URL = "http://localhost:8003"
 ORDER_ID = "chaos-live-baseline"

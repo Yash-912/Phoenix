@@ -18,6 +18,9 @@ import types
 import pytest
 
 pytest.importorskip("fastapi")
+# payment-service/app.py imports psycopg2 at load; without the driver every
+# test here errors in setup. Same guard as test_payment_service_charge.py.
+pytest.importorskip("psycopg2")
 
 from phoenix.graph.scoring import CATEGORY_KEYWORDS
 
