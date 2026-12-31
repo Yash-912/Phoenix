@@ -14,37 +14,25 @@ Fails closed, recording nothing when:
 - stdin is not a terminal and --yes was not given (nothing is ever assumed).
 
 Writing the good marker: the markers table (012) lets phoenix_app INSERT, and an
-INSERT may name any column, so this path's INSERT names state = 'good' itself. The
+INSERT may name any column, so this path's INSERT names the state itself. The
 deployments endpoint's INSERT never names it, so a deploy report can only ever be
-unverified; only this explicit, confirmed command writes a good marker directly. No
-migration or extra grant is needed.
+unverified; only this explicit, confirmed command writes a good marker by insertion,
+and the write lives in phoenix.graph.marker_store, the one module that sets a good
+state. No migration or extra grant is needed.
 
 Exit codes: 0 recorded, 1 declined, unreadable image or the store failed, 2 usage,
 unknown service or unreadable configuration.
 """
 
-import os
 import sys
 from typing import Callable, Mapping, Sequence
 
 from phoenix.cli import command
 from phoenix.config import ConfigError, config_path, load_settings
+from phoenix.graph import marker_store
 from phoenix.tools import docker_tool, observer_config
 
 USAGE = "usage: python -m phoenix baseline SERVICE [--config PATH] [--yes]"
-
-LOCK_SERVICE_MARKERS = "SELECT pg_advisory_xact_lock(hashtext(%(lock_key)s));"
-
-# Same shape as the API's INSERT (db.INSERT_MARKER, replaces_id from the newest marker),
-# but state is named. The image is always a bound parameter.
-INSERT_GOOD_MARKER = """
-INSERT INTO markers (service, image, git_ref, config, state, replaces_id)
-VALUES (
-    %(service)s, %(image)s, NULL, %(config)s, 'good',
-    (SELECT id FROM markers WHERE service = %(service)s ORDER BY recorded_at DESC, id DESC LIMIT 1)
-)
-RETURNING id, service, state, recorded_at, replaces_id;
-"""
 
 
 class UnreadableImage(Exception):
@@ -67,23 +55,6 @@ def running_image(inspect) -> str:
     return image.strip()
 
 
-def record_good_marker(service: str, image: str, config: dict) -> dict:
-    """INSERT the good marker through DATABASE_URL (the phoenix_app role)."""
-    import psycopg
-    from psycopg.rows import dict_row
-    from psycopg.types.json import Jsonb
-
-    url = os.environ.get("DATABASE_URL", "").strip()
-    if not url:
-        raise RuntimeError("DATABASE_URL is not set")
-    with psycopg.connect(url, row_factory=dict_row) as conn:
-        conn.execute(LOCK_SERVICE_MARKERS, {"lock_key": f"markers:{service}"})
-        row = conn.execute(INSERT_GOOD_MARKER, {
-            "service": service, "image": image, "config": Jsonb(config),
-        }).fetchone()
-    return dict(row)
-
-
 def _parse(argv: Sequence[str]):
     service, path, yes = None, None, False
     args = list(argv)
@@ -102,7 +73,7 @@ def _parse(argv: Sequence[str]):
 
 def run(argv: Sequence[str], env: Mapping[str, str], *, input_fn: Callable[[str], str] = input,
         reader: Callable[[str], dict] = docker_tool.get_container_state,
-        recorder: Callable[[str, str, dict], dict] = record_good_marker,
+        recorder: Callable[[str, str, dict], dict] = marker_store.record_baseline_marker,
         interactive: bool | None = None) -> int:
     parsed = _parse(argv)
     if parsed is None:

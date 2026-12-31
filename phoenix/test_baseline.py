@@ -4,6 +4,7 @@ import pytest
 import yaml
 
 from phoenix import baseline, cli
+from phoenix.graph import marker_store, persist
 
 SERVICES = [{"name": "orders", "compose_service": "orders-svc", "prometheus_job": "orders-app"}]
 ENV = {"PHOENIX_ACTUATOR_TOKEN": "t"}
@@ -156,5 +157,71 @@ def test_baseline_is_registered_in_the_dispatcher():
 
 
 def test_the_insert_names_good_and_takes_the_image_as_a_parameter():
-    sql = baseline.INSERT_GOOD_MARKER
+    sql = marker_store.INSERT_BASELINE_MARKER
     assert "'good'" in sql and "%(image)s" in sql
+
+
+def test_the_default_recorder_is_the_marker_stores_baseline_write():
+    import inspect
+    default = inspect.signature(baseline.run).parameters["recorder"].default
+    assert default is marker_store.record_baseline_marker
+
+
+class _Row:
+    def __init__(self, row):
+        self.row = row
+
+    def fetchone(self):
+        return self.row
+
+
+class _Pool:
+    def __init__(self, error=None):
+        self.error, self.executed, self.commits = error, [], 0
+
+    def connection(self):
+        pool = self
+
+        class _Conn:
+            def __enter__(self):
+                if pool.error:
+                    raise pool.error
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def execute(self, sql, params=None):
+                pool.executed.append((" ".join(sql.split()), params))
+                return _Row((7, "orders", "good", "t", 3))
+
+            def commit(self):
+                pool.commits += 1
+        return _Conn()
+
+
+def test_the_baseline_write_locks_inserts_good_with_the_given_image_and_commits(monkeypatch):
+    pool = _Pool()
+    monkeypatch.setattr(persist, "_get_pool", lambda: pool)
+    marker = marker_store.record_baseline_marker("orders", "orders:v17")
+    assert marker["id"] == 7 and marker["state"] == "good" and marker["replaces_id"] == 3
+    lock, insert = pool.executed
+    assert "pg_advisory_xact_lock" in lock[0] and lock[1] == {"lock_key": "markers:orders"}
+    assert insert[1]["image"] == "orders:v17" and insert[1]["service"] == "orders"
+    assert pool.commits == 1
+
+
+def test_the_baseline_write_fails_closed_without_a_database_or_on_error(monkeypatch):
+    monkeypatch.setattr(persist, "_get_pool", lambda: None)
+    with pytest.raises(marker_store.MarkerStoreError):
+        marker_store.record_baseline_marker("orders", "orders:v17")
+    monkeypatch.setattr(persist, "_get_pool", lambda: _Pool(error=OSError("down")))
+    with pytest.raises(marker_store.MarkerStoreError):
+        marker_store.record_baseline_marker("orders", "orders:v17")
+
+
+def test_the_command_exits_1_when_the_default_store_has_no_database(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(persist, "_get_pool", lambda: None)
+    argv = ["orders", "--yes", "--config", _config(tmp_path)]
+    assert baseline.run(argv, ENV, reader=lambda s: _inspect(), interactive=False) == 1
+    assert "not recorded" in capsys.readouterr().err
