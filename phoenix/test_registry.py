@@ -56,6 +56,19 @@ def test_log_selector_override_per_service_and_global_template(tmp_path):
     assert DEFAULT_SELECTORS["logs"] == '{container="{service}"}'
 
 
+def test_default_log_selector_follows_an_overridden_container(tmp_path):
+    svc = _registry(tmp_path, [{"name": "web", "container": "web-1"}]).resolve("web")
+    assert svc.log_selector == '{container="web-1"}'
+
+
+def test_per_service_selector_is_used_as_given_with_the_service_name(tmp_path):
+    svc = _registry(
+        tmp_path,
+        [{"name": "web", "container": "web-1", "selector": '{app="{service}",pod="x"}'}],
+    ).resolve("web")
+    assert svc.log_selector == '{app="web",pod="x"}'
+
+
 def test_unknown_service_raises_with_the_name_and_known_services(tmp_path):
     reg = _registry(tmp_path, [{"name": "orders"}, {"name": "web"}])
     with pytest.raises(UnknownServiceError) as exc:
