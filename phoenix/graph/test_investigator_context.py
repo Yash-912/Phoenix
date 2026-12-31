@@ -129,7 +129,7 @@ def test_the_investigator_passes_the_services_context_on_every_pass(monkeypatch)
     )
     _no_defect(monkeypatch)
     monkeypatch.setattr(tier3_nodes, "record_audit", lambda *a, **k: None)
-    monkeypatch.setitem(tier3_nodes.TOOL_DISPATCH_TIER3, "search_repository", lambda args: {"status": "ok", "matches": []})
+    monkeypatch.setitem(tier3_nodes.TOOL_DISPATCH_TIER3, "search_repository", lambda args, scope: {"status": "ok", "matches": []})
     state = _state()
 
     tier3_nodes.code_investigator_node(state)

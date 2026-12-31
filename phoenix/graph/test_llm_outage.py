@@ -27,7 +27,7 @@ from phoenix.graph.state import AgentState
 
 pytestmark = pytest.mark.usefixtures("sample_repo")
 
-SERVICE = "checkout-service"
+SERVICE = "payment-service"
 
 
 class _Down(Exception):

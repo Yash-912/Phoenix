@@ -1,7 +1,9 @@
 """Read-only git history for the Tier 3 code investigator.
 
-Both functions shell out to the real `git` binary against this checkout --
-nothing here fabricates a commit or a diff. The same discipline
+Both functions shell out to the real `git` binary against one service's clone
+(a repo_tool.RepoScope built from the service's repo block) -- nothing here
+fabricates a commit or a diff, and nothing here knows where Phoenix itself is
+checked out. History and diffs default to the service's source folder. The same discipline
 the compose actuator uses for compose applies here: a fixed argv, shell=False,
 and every caller-supplied value validated against an allowlisted shape before
 it reaches the subprocess, so there is no string path from a hypothesis or an
@@ -19,7 +21,8 @@ import re
 import subprocess
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+from phoenix.tools.repo_tool import RepoScope, _resolve_in_repo, is_secret_path
+
 GIT_TIMEOUT_SECONDS = 20
 
 # Deliberately conservative: short SHAs, branch/tag names, and the relative
@@ -36,29 +39,38 @@ def _safe_ref(ref: str) -> bool:
     return bool(ref) and bool(_SAFE_REF.match(ref))
 
 
-def _safe_path(path: str | None) -> Path | None:
-    """`path` resolved under REPO_ROOT, or None if absent/escaping.
+# Secret files are left out of every diff, whatever the caller asked for: a committed .env or
+# key would otherwise come back as the text of the diff. Matching is case-insensitive.
+_SECRET_PATHSPECS = (
+    ":(exclude,icase,glob)**/.env*",
+    ":(exclude,icase,glob)**/id_rsa*",
+    ":(exclude,icase,glob)**/id_ed25519*",
+    ":(exclude,icase,glob)**/id_ecdsa*",
+    ":(exclude,icase,glob)**/id_dsa*",
+    ":(exclude,icase,glob)**/*.pem",
+    ":(exclude,icase,glob)**/*.key",
+    ":(exclude,icase,glob)**/*.p12",
+    ":(exclude,icase,glob)**/*.pfx",
+)
 
-    None is a legal return for "no path filter was given" (path=None) as well
-    as for "the given path escapes the repo" -- callers distinguish the two by
-    checking the original argument, which both get_git_commits and
-    get_git_diff already do before calling this.
+
+def _pathspec(scope: RepoScope, path: str | None) -> str | None:
+    """The path to filter by, relative to the clone: `path` if given, else the source folder.
+
+    None means `path` was refused: it is absolute, escapes the clone (by ".." or by a symlink)
+    or names a secret file. Callers report that as "outside the repository".
     """
-    if not path:
+    if path is None:
+        return scope.source_dir
+    resolved = _resolve_in_repo(scope, path)
+    if resolved is None or is_secret_path(scope, resolved) or is_secret_path(scope, Path(path)):
         return None
-    if Path(path).is_absolute():
-        return None
-    try:
-        resolved = (REPO_ROOT / path).resolve()
-        resolved.relative_to(REPO_ROOT)
-    except (OSError, ValueError):
-        return None
-    return resolved
+    return resolved.relative_to(scope.root).as_posix()
 
 
-def _run_git(args: list[str]) -> subprocess.CompletedProcess:
+def _run_git(scope: RepoScope, args: list[str]) -> subprocess.CompletedProcess:
     return subprocess.run(
-        ["git", "-C", str(REPO_ROOT), *args],
+        ["git", "-C", str(scope.root), *args],
         capture_output=True,
         text=True,
         timeout=GIT_TIMEOUT_SECONDS,
@@ -66,26 +78,22 @@ def _run_git(args: list[str]) -> subprocess.CompletedProcess:
     )
 
 
-def get_git_commits(path: str | None = None, limit: int = DEFAULT_COMMITS) -> dict:
-    """Recent real commit history, optionally scoped to one file/directory.
+def get_git_commits(scope: RepoScope, path: str | None = None, limit: int = DEFAULT_COMMITS) -> dict:
+    """Recent real commit history of the service's source folder, or of one file/directory in the clone.
 
     Returns {"status": "ok", "commits": [{"sha", "author", "date", "subject"}]}
     newest-first (git log's own order), or the error envelope.
     """
     limit = max(1, min(int(limit or DEFAULT_COMMITS), MAX_COMMITS))
 
-    scoped: Path | None = None
-    if path is not None:
-        scoped = _safe_path(path)
-        if scoped is None:
-            return {"status": "error", "error": f"path '{path}' is outside the repository"}
+    scoped = _pathspec(scope, path)
+    if scoped is None:
+        return {"status": "error", "error": f"path '{path}' is outside the repository"}
 
-    args = ["log", f"-n{limit}", "--date=iso-strict", "--pretty=format:%H%x1f%an%x1f%ad%x1f%s%x1e"]
-    if scoped is not None:
-        args += ["--", str(scoped)]
+    args = ["log", f"-n{limit}", "--date=iso-strict", "--pretty=format:%H%x1f%an%x1f%ad%x1f%s%x1e", "--", scoped]
 
     try:
-        result = _run_git(args)
+        result = _run_git(scope, args)
     except (OSError, subprocess.SubprocessError) as exc:
         return {"status": "error", "error": f"{type(exc).__name__}: {exc}"}
 
@@ -106,8 +114,8 @@ def get_git_commits(path: str | None = None, limit: int = DEFAULT_COMMITS) -> di
     return {"status": "ok", "commits": commits}
 
 
-def get_git_diff(base: str = "HEAD~1", head: str = "HEAD", path: str | None = None) -> dict:
-    """The real diff between two refs, optionally scoped to one file/directory.
+def get_git_diff(scope: RepoScope, base: str = "HEAD~1", head: str = "HEAD", path: str | None = None) -> dict:
+    """The real diff between two refs, for the service's source folder or one file/directory in the clone.
 
     Returns {"status": "ok", "diff": "<unified diff text>"} or the error
     envelope. The diff is truncated at MAX_DIFF_CHARS for the audit trail and
@@ -118,18 +126,14 @@ def get_git_diff(base: str = "HEAD~1", head: str = "HEAD", path: str | None = No
     if not _safe_ref(head):
         return {"status": "error", "error": f"'{head}' is not a valid git ref"}
 
-    scoped: Path | None = None
-    if path is not None:
-        scoped = _safe_path(path)
-        if scoped is None:
-            return {"status": "error", "error": f"path '{path}' is outside the repository"}
+    scoped = _pathspec(scope, path)
+    if scoped is None:
+        return {"status": "error", "error": f"path '{path}' is outside the repository"}
 
-    args = ["diff", "--no-color", f"{base}..{head}"]
-    if scoped is not None:
-        args += ["--", str(scoped)]
+    args = ["diff", "--no-color", f"{base}..{head}", "--", scoped, *_SECRET_PATHSPECS]
 
     try:
-        result = _run_git(args)
+        result = _run_git(scope, args)
     except (OSError, subprocess.SubprocessError) as exc:
         return {"status": "error", "error": f"{type(exc).__name__}: {exc}"}
 

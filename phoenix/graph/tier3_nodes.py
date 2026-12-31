@@ -38,12 +38,14 @@ from phoenix.tools.github_tool import (
 
 TIER3_DESTINATIONS: tuple[str, ...] = ("patch_generator", "patch_validator", "pr_opener", END)
 
+# Each tool is called with the model's arguments and the service's RepoScope (its clone and source
+# folder, from its repo block), so no tool can read anywhere the service's own clone does not reach.
 TOOL_DISPATCH_TIER3 = {
-    "search_repository": lambda args: repo_tool.search_repository(args["query"], args.get("path")),
-    "read_file": lambda args: repo_tool.read_file(args["path"], args.get("start_line"), args.get("end_line")),
-    "get_git_commits": lambda args: git_tool.get_git_commits(args.get("path"), args.get("limit", 10)),
-    "get_git_diff": lambda args: git_tool.get_git_diff(
-        args.get("base", "HEAD~1"), args.get("head", "HEAD"), args.get("path")
+    "search_repository": lambda args, scope: repo_tool.search_repository(scope, args["query"], args.get("path")),
+    "read_file": lambda args, scope: repo_tool.read_file(scope, args["path"], args.get("start_line"), args.get("end_line")),
+    "get_git_commits": lambda args, scope: git_tool.get_git_commits(scope, args.get("path"), args.get("limit", 10)),
+    "get_git_diff": lambda args, scope: git_tool.get_git_diff(
+        scope, args.get("base", "HEAD~1"), args.get("head", "HEAD"), args.get("path")
     ),
 }
 
@@ -114,10 +116,21 @@ def code_investigator_node(state: AgentState) -> Command:
     tokens_spent = state.tokens_spent
     iteration = state.tier3_iteration
 
+    # Tier 3 reads the service's own clone, named by its repo block. A service without one has
+    # nothing to read, so it is not eligible: stop here, before the model is asked anything.
+    scope = repo_tool.scope_for_service(state.service_name)
+    if scope is None:
+        return _escalate(
+            state, "code_investigator", "tier3_not_eligible",
+            f"{state.service_name} has no usable repo block in phoenix.yaml (missing, or its path or "
+            "source folder is not a folder inside a clone), so Tier 3 cannot investigate its code",
+            {"tier3_status": "no_repository"},
+        )
+
     # Where the service's code lives, so the model is not left to guess it from a deployment
     # marker. A layout that cannot be read is an emptier prompt, never a stopped investigation.
     try:
-        repo_context = repo_tool.repo_context(state.service_name)
+        repo_context = repo_tool.repo_context(scope)
     except Exception:  # noqa: BLE001
         repo_context = None
     if repo_context:
@@ -148,7 +161,7 @@ def code_investigator_node(state: AgentState) -> Command:
                 _say(f"[code_investigator] iteration {iteration}: ignoring unrecognized tool '{call['name']}'")
                 continue
             try:
-                result = tool_fn(call["arguments"])
+                result = tool_fn(call["arguments"], scope)
             except Exception as exc:
                 result = {"status": "error", "error": f"{type(exc).__name__}: {exc}"}
             item = {"iteration": iteration, "source": call["name"], "summary": f"{call['name']}({call['arguments']})", "raw_data": result}
