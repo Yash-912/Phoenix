@@ -42,7 +42,7 @@ DRIVERS = ("builtin", "webhook")
 SERVICE_PLACEHOLDER = "{service}"
 DEFAULT_QUERIES = {
     "error_rate": (
-        'sum(rate(http_requests_total{job="{service}",status=~"5.."}[5m]))'
+        '(sum(rate(http_requests_total{job="{service}",status=~"5.."}[5m])) or vector(0))'
         ' / sum(rate(http_requests_total{job="{service}"}[5m]))'
     ),
     "p95_latency": (

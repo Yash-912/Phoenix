@@ -3,7 +3,35 @@ import time
 
 import requests
 
+from phoenix.registry import UnknownServiceError
+from phoenix.tools import observer_config
+
+# Used only until phoenix.yaml has been loaded; a loaded configuration names the backend.
 LOKI_URL = os.environ.get("LOKI_URL", "http://localhost:3100")
+
+
+
+def _base_url() -> str:
+    try:
+        return observer_config.active().loki_url
+    except observer_config.NotConfiguredError:
+        return LOKI_URL
+
+
+def query_service_logs(service_name: str, minutes: int = 15) -> dict:
+    """The recent logs of one service, selected by its own log selector.
+
+    The selector is the service's override or the template, filled by the registry. A
+    service that is not configured, or a configuration that has not been loaded, is the
+    error envelope and nothing is queried. A selector that matches nothing comes back
+    as an empty result, which is no evidence about the service, not a clean bill.
+    """
+    try:
+        selector = observer_config.active().log_selector(service_name)
+    except (UnknownServiceError, observer_config.NotConfiguredError) as exc:
+        return {"status": "error", "error": str(exc)}
+    return query_loki(selector, minutes)
+
 
 # A window longer than a day is not a diagnostic window, it is a download.
 MAX_LOKI_MINUTES = 1440
@@ -45,7 +73,7 @@ def query_loki(logql: str, minutes: int = 15) -> dict:
 
     try:
         response = requests.get(
-            f"{LOKI_URL}/loki/api/v1/query_range",
+            f"{_base_url()}/loki/api/v1/query_range",
             params={"query": logql, "start": start_ns, "end": now_ns, "limit": 100},
             timeout=5,
         )

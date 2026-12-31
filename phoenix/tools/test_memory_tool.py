@@ -10,8 +10,17 @@ os.environ.setdefault("LLM_BASE_URL", "http://localhost:1/v1")
 os.environ.setdefault("LLM_API_KEY", "test-key")
 os.environ.setdefault("LLM_MODEL", "test-model")
 
+import pytest
+
 import phoenix.tools.memory_tool as memory_tool
 from phoenix.graph import scoring, verification
+from phoenix.tools.observer_fakes import observe
+
+
+@pytest.fixture(autouse=True)
+def _observed_service(monkeypatch, tmp_path):
+    """The tools read names from the registry now: these tests observe one service, svc."""
+    observe(monkeypatch, tmp_path)
 
 MIB = 1024 * 1024
 STEP = 60
@@ -232,7 +241,8 @@ def test_a_slope_query_on_the_memory_metric_is_measured_too(monkeypatch):
     assert result["memory_trend"]["sustained_growth"] is True
 
 
-def test_the_job_measured_is_the_one_in_the_query(monkeypatch):
+def test_the_job_measured_is_the_one_in_the_query(monkeypatch, tmp_path):
+    observe(monkeypatch, tmp_path, [{"name": "other"}])
     seen = []
     monkeypatch.setattr(memory_tool, "query_prometheus", lambda promql: _instant(job="other"))
     monkeypatch.setattr(

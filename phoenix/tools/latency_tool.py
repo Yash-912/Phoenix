@@ -37,6 +37,8 @@ import time
 from datetime import datetime
 
 from phoenix.graph import correlation, scoring
+from phoenix.registry import UnknownServiceError
+from phoenix.tools import observer_config
 from phoenix.tools.deploy_tool import incident_started_at
 from phoenix.tools.memory_tool import query_prometheus_with_memory_trend
 from phoenix.tools.prometheus_tool import query_prometheus_range
@@ -137,13 +139,15 @@ def _read_series(service_name: str, window_seconds: int, at: float | None):
     "unavailable" (a failed or ambiguous read, or a job name outside the strict
     character set, which is never queried) or "empty" (no series at all).
     """
-    if not _JOB.fullmatch(f'job="{service_name}"'):
+    try:
+        config = observer_config.active()
+        job = config.service(service_name).prometheus_job
+        query = config.query("p95_latency", service_name)
+    except (UnknownServiceError, observer_config.NotConfiguredError):
+        return None, "unavailable"
+    if not _JOB.fullmatch(f'job="{job}"'):
         return None, "unavailable"
     end = int(at if at is not None else time.time())
-    query = (
-        f'histogram_quantile(0.95, sum by (le) '
-        f'(rate({LATENCY_METRIC}_bucket{{job="{service_name}"}}[1m])))'
-    )
     payload = query_prometheus_range(query, end - window_seconds, end, STEP_SECONDS)
     if not scoring._is_usable({"raw_data": payload}):
         return None, "unavailable"
@@ -237,4 +241,10 @@ def query_prometheus_with_latency_measure(promql: str) -> dict:
     job = latency_read_job(promql)
     if job is None:
         return result
-    return {**result, "latency_measure": get_latency_measure(job)}
+    try:
+        service = observer_config.active().service_for_job(job)
+    except observer_config.NotConfiguredError:
+        return result
+    if service is None:
+        return result
+    return {**result, "latency_measure": get_latency_measure(service)}

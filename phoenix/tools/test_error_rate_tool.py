@@ -3,7 +3,16 @@
 The same freshness rules as the latency probe: the latest finite sample speaks for now
 only if it is recent, and a window with no traffic is unknown, never healthy."""
 
+import pytest
+
 from phoenix.tools import error_rate_tool
+from phoenix.tools.observer_fakes import observe
+
+
+@pytest.fixture(autouse=True)
+def _observed_service(monkeypatch, tmp_path):
+    """The tools read names from the registry now: these tests observe one service, svc."""
+    observe(monkeypatch, tmp_path)
 
 NOW = 2_000_000.0
 

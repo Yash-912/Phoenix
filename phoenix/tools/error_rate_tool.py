@@ -16,6 +16,8 @@ import math
 import re
 import time
 
+from phoenix.registry import UnknownServiceError
+from phoenix.tools import observer_config
 from phoenix.tools.prometheus_tool import query_prometheus_range
 
 ERROR_RATIO_THRESHOLD = 0.05  # HighErrorRate's own threshold
@@ -28,13 +30,15 @@ _JOB = re.compile(r'job\s*=\s*"([A-Za-z0-9_.-]+)"')
 
 def current_error_rate_state(service_name: str, at: float | None = None) -> dict:
     """Is the 5xx ratio over the alert threshold now: present, absent, or unknown."""
-    if not _JOB.fullmatch(f'job="{service_name}"'):
+    try:
+        config = observer_config.active()
+        job = config.service(service_name).prometheus_job
+        query = config.query("error_rate", service_name)
+    except (UnknownServiceError, observer_config.NotConfiguredError):
+        return {"state": "unknown"}
+    if not _JOB.fullmatch(f'job="{job}"'):
         return {"state": "unknown"}
     end = int(at if at is not None else time.time())
-    query = (
-        f'(sum(rate(http_requests_total{{job="{service_name}", status=~"5.."}}[1m])) or vector(0))'
-        f' / sum(rate(http_requests_total{{job="{service_name}"}}[1m]))'
-    )
     payload = query_prometheus_range(query, end - CURRENT_WINDOW_MINUTES * 60, end, STEP_SECONDS)
     try:
         results = payload["data"]["result"]

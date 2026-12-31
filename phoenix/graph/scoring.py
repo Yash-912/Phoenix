@@ -101,6 +101,30 @@ def _is_failure(payload) -> bool:
     return isinstance(payload, dict) and payload.get("status") == "error" and "error" in payload
 
 
+# Blocks the tools add from their own range reads. An empty instant result that carries
+# one still holds a measurement, so it is kept.
+_MEASURED_BLOCKS = ("latency_measure", "memory_trend")
+
+
+def _is_no_data(payload) -> bool:
+    """True of a successful Prometheus or Loki response that matched nothing.
+
+    An empty result says the query selected no series or stream, which is as true of a
+    job or selector that is wrong as of a service that is quiet. It is no evidence
+    either way, so it is dropped like a failed read: it must not count as "looked and
+    found nothing" (the contradiction penalty) and must never read as healthy.
+
+    Not part of _is_usable: the read did not fail, and the investigation's own counts of
+    what was read keep treating it as a read. Only the scorer ignores it.
+    """
+    if not isinstance(payload, dict) or payload.get("status") != "success":
+        return False
+    if any(block in payload for block in _MEASURED_BLOCKS):
+        return False
+    data = payload.get("data")
+    return isinstance(data, dict) and data.get("result") == []
+
+
 def _is_usable(evidence_item: dict) -> bool:
     """Usable = the read returned something, rather than failing.
 
@@ -292,7 +316,7 @@ def score_hypothesis(evidence: list[dict], hypothesis: Hypothesis) -> tuple[floa
     sources still match on keywords as before; this only stops an unmeasured
     claim from clearing the routing threshold on its own.
     """
-    usable = [e for e in evidence if _is_usable(e)]
+    usable = [e for e in evidence if _is_usable(e) and not _is_no_data(e.get("raw_data"))]
     blobs_by_source: dict[str, list[str]] = {src: [] for src in SOURCE_WEIGHTS}
     for item in usable:
         src = item.get("source", "")

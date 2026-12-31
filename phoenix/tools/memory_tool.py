@@ -38,6 +38,8 @@ import time
 
 from phoenix.graph import scoring
 from phoenix.graph.verification import MEMORY_METRIC, NOISE_FLOOR_BYTES, SLOPE_TOLERANCE
+from phoenix.registry import UnknownServiceError
+from phoenix.tools import observer_config
 from phoenix.tools.prometheus_tool import query_prometheus, query_prometheus_range
 
 TREND_WINDOW_MINUTES = 30
@@ -116,14 +118,18 @@ def get_memory_trend(service_name: str, at: float | None = None) -> dict:
     evidence like any other returned value, and a failed measurement must never
     count for or against a hypothesis.
     """
-    if not _JOB.fullmatch(f'job="{service_name}"'):
+    try:
+        config = observer_config.active()
+        job = config.service(service_name).prometheus_job
+        query = config.query("memory", service_name)
+    except (UnknownServiceError, observer_config.NotConfiguredError):
+        return dict(UNAVAILABLE)
+    if not _JOB.fullmatch(f'job="{job}"'):
         return dict(UNAVAILABLE)
 
     window = TREND_WINDOW_MINUTES * 60
     end = int(at if at is not None else time.time())
-    payload = query_prometheus_range(
-        f'{MEMORY_METRIC}{{job="{service_name}"}}', end - window, end, TREND_STEP_SECONDS
-    )
+    payload = query_prometheus_range(query, end - window, end, TREND_STEP_SECONDS)
     if not scoring._is_usable({"raw_data": payload}):
         return dict(UNAVAILABLE)
     try:
@@ -178,4 +184,10 @@ def query_prometheus_with_memory_trend(promql: str) -> dict:
     jobs = set(_JOB.findall(promql))
     if len(jobs) != 1:
         return result
-    return {**result, "memory_trend": get_memory_trend(next(iter(jobs)))}
+    try:
+        service = observer_config.active().service_for_job(next(iter(jobs)))
+    except observer_config.NotConfiguredError:
+        return result
+    if service is None:
+        return result
+    return {**result, "memory_trend": get_memory_trend(service)}

@@ -50,6 +50,7 @@ from phoenix.graph.graph import build_graph
 from phoenix.graph.memory import remember_run
 from phoenix.graph.persist import close_persistence, list_unhandled_incidents, max_incident_id, record_audit
 from phoenix.graph.state import AgentState
+from phoenix.tools import observer_config
 
 POLL_INTERVAL_SECONDS = int(os.environ.get("PHOENIX_WATCH_INTERVAL_SECONDS", "10"))
 
@@ -306,7 +307,7 @@ def run_forever() -> None:
 
 def main() -> None:
     """Process entry point: read phoenix.yaml (a bad file exits non-zero), then poll."""
-    load_or_exit()
+    observer_config.configure(load_or_exit())
     try:
         run_forever()
     finally:

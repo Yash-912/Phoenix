@@ -2,7 +2,16 @@
 the inspect payload is stored as evidence and shown to the model, and a container's
 environment is where its secrets live."""
 
+import pytest
+
 from phoenix.tools import docker_tool
+from phoenix.tools.observer_fakes import observe
+
+
+@pytest.fixture(autouse=True)
+def _observed_service(monkeypatch, tmp_path):
+    """The tools read names from the registry now: these tests observe one service, svc."""
+    observe(monkeypatch, tmp_path)
 
 
 class _Response:

@@ -8,6 +8,13 @@ import math
 import pytest
 
 from phoenix.tools import latency_tool
+from phoenix.tools.observer_fakes import observe
+
+
+@pytest.fixture(autouse=True)
+def _observed_service(monkeypatch, tmp_path):
+    """The tools read names from the registry now: these tests observe one service, svc."""
+    observe(monkeypatch, tmp_path)
 
 
 def _series(*p95: float) -> list[tuple[float, float]]:
@@ -66,7 +73,8 @@ def _matrix(*values: str) -> dict:
         {"metric": {}, "values": [[1000 + 30 * i, v] for i, v in enumerate(values)]}]}}
 
 
-def test_the_measure_reads_one_jobs_p95_over_the_window(monkeypatch):
+def test_the_measure_reads_one_jobs_p95_over_the_window(monkeypatch, tmp_path):
+    observe(monkeypatch, tmp_path, [{"name": "payment-service"}])
     seen = {}
 
     def fake_range(promql, start, end, step):

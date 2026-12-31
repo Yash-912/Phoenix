@@ -22,7 +22,7 @@ SERVICE_PORTS = {
 
 def inspect_health(service_name: str) -> dict:
     """Return container state + app /health JSON for a service."""
-    container = get_container_state(service_name)
+    container = get_container_state(service_name)  # resolved to the service's own container
     port = SERVICE_PORTS.get(service_name)
     app_health: dict = {}
     if port is not None:
