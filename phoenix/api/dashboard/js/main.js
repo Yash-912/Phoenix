@@ -5,6 +5,7 @@ import { decide, loadCredentials, saveCredentials } from "./approve.js";
 import { renderList } from "./views/list.js";
 import { renderDetail, renderNotFound } from "./views/detail.js";
 import { renderApprovals } from "./views/approvals.js";
+import { renderIgnored } from "./views/ignored.js";
 import { emptyState } from "./views/shared.js";
 import { bindChrome, countUp, intro, jumpTo, reveal, watchSections } from "./motion.js";
 
@@ -23,12 +24,13 @@ function parseRoute() {
   const detail = hash.match(/^\/incidents\/(\d+)$/);
   if (detail) return { name: "detail", id: Number(detail[1]) };
   if (hash === "/approvals") return { name: "approvals" };
+  if (hash === "/ignored") return { name: "ignored" };
   return { name: "list" };
 }
 
 function setNav(route, pending) {
   document.querySelectorAll("[data-nav]").forEach((link) => {
-    const here = (link.dataset.nav === "approvals") === (route.name === "approvals");
+    const here = link.dataset.nav === (route.name === "list" ? "incidents" : route.name);
     if (here && route.name !== "detail") link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   });
@@ -60,6 +62,7 @@ function markLive(ok) {
 function titleFor(route, data) {
   if (route.name === "detail" && data.trace) return `${data.trace.incident.alertname} on ${data.trace.incident.service_name} · Phoenix`;
   if (route.name === "approvals") return "Approvals · Phoenix";
+  if (route.name === "ignored") return "Ignored alerts · Phoenix";
   return "Incidents · Phoenix";
 }
 
@@ -83,6 +86,9 @@ async function load(route) {
   if (route.name === "approvals") {
     return { approvals: (await api.pending()).approvals };
   }
+  if (route.name === "ignored") {
+    return { ignored: (await api.ignored()).ignored };
+  }
   return { incidents: (await api.overview()).incidents };
 }
 
@@ -90,6 +96,7 @@ function view(route, data) {
   const now = Date.now();
   if (route.name === "detail") return renderDetail({ trace: data.trace, ui: state.ui, config: state.config, now });
   if (route.name === "approvals") return renderApprovals({ approvals: data.approvals, now });
+  if (route.name === "ignored") return renderIgnored({ ignored: data.ignored, now });
   return renderList({ incidents: data.incidents, filter: state.filter, now });
 }
 

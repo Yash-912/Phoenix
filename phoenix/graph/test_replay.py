@@ -213,3 +213,30 @@ def test_an_unlabelled_incident_is_reported_not_judged():
     verdict = replay.judge(_result(), None)
 
     assert verdict["passed"] is None
+
+
+def test_the_replay_reads_each_services_history_from_the_markers_table(monkeypatch):
+    from phoenix.graph import marker_store
+
+    asked = []
+    seen = []
+
+    def recent(service, limit):
+        asked.append((service, limit))
+        return [{"id": 1, "service": service, "timestamp": (ONSET - timedelta(minutes=26)).isoformat(),
+                 "image_tag": "slow-query", "git_commit": "x", "config": {}}]
+
+    def rescore(incident, evidence, hypotheses, history, **kwargs):
+        seen.append(history)
+        return {"rejections": [], "label": None,
+                "judgement": {"passed": None, "protected_by": None, "suspicious": False}}
+
+    monkeypatch.setattr(marker_store, "recent_markers", recent)
+    monkeypatch.setattr(replay, "_load", lambda ids: {94: (_incident(), [], [])})
+    monkeypatch.setattr(replay, "rescore_incident", rescore)
+    monkeypatch.setattr(replay, "_print", lambda results: None)
+
+    replay.main(["--offline"])
+
+    assert asked == [("payment-service", 1000)]
+    assert seen and seen[0][0]["image_tag"] == "slow-query"
