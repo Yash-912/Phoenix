@@ -207,7 +207,7 @@ def _load(incident_ids: list[int] | None):
 
 
 def main(argv: list[str] | None = None) -> int:
-    from chaos.lib import deploy_tracker
+    from phoenix.graph import marker_store
     from phoenix.tools import latency_tool
 
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -231,7 +231,7 @@ def main(argv: list[str] | None = None) -> int:
     results = []
     for iid in sorted(rows):
         incident, evidence, hypotheses = rows[iid]
-        history = histories.setdefault(incident["service_name"], deploy_tracker.get_recent_deployments(incident["service_name"], 1000))
+        history = histories.setdefault(incident["service_name"], marker_store.recent_markers(incident["service_name"], 1000))
         result = rescore_incident(incident, evidence, hypotheses, history, latency_fn=latency_fn, symptom_fn=symptom_fn)
         result["label"] = labels.get(iid)
         result["judgement"] = judge(result, result["label"])
