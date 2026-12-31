@@ -64,6 +64,47 @@ def resolve_incident(service_name: str, alertname: str) -> int | None:
         return row[0] if row else None
 
 
+RECORD_IGNORED_ALERT = """
+INSERT INTO ignored_alerts (service_name, alertname, severity, reason, raw_payload)
+VALUES (%(service_name)s, %(alertname)s, %(severity)s, %(reason)s, %(raw_payload)s)
+ON CONFLICT ((COALESCE(service_name, '')), (COALESCE(alertname, '')), reason)
+DO UPDATE SET
+    seen_count = ignored_alerts.seen_count + 1,
+    last_seen_at = now(),
+    raw_payload = EXCLUDED.raw_payload;
+"""
+
+LIST_IGNORED_ALERTS = """
+SELECT id, service_name, alertname, severity, reason, seen_count, first_seen_at, last_seen_at
+FROM ignored_alerts
+ORDER BY last_seen_at DESC
+LIMIT %(limit)s;
+"""
+
+STORED_TEXT_MAX = 200  # service and alert names come from the network
+
+
+def record_ignored_alert(service_name: str | None, alertname: str | None, severity: str, reason: str, raw_payload: dict) -> None:
+    with pool.connection() as conn:
+        conn.execute(
+            RECORD_IGNORED_ALERT,
+            {
+                "service_name": service_name[:STORED_TEXT_MAX] if service_name is not None else None,
+                "alertname": alertname[:STORED_TEXT_MAX] if alertname is not None else None,
+                "severity": severity[:STORED_TEXT_MAX],
+                "reason": reason,
+                "raw_payload": Jsonb(raw_payload),
+            },
+        )
+
+
+def list_ignored_alerts(limit: int) -> list[dict]:
+    columns = ["id", "service_name", "alertname", "severity", "reason", "seen_count", "first_seen_at", "last_seen_at"]
+    with pool.connection() as conn:
+        rows = conn.execute(LIST_IGNORED_ALERTS, {"limit": limit}).fetchall()
+    return [dict(zip(columns, row)) for row in rows]
+
+
 def list_incidents() -> list[dict]:
     columns = [
         "id", "service_name", "alertname", "severity", "status",

@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field
 
 # What may appear in an image reference, a git reference or a config value. They are later
 # used to build tags and compose overrides, so nothing but plain characters gets in here.
@@ -47,15 +47,8 @@ class AlertmanagerAlert(BaseModel):
     endsAt: datetime | None = None
     generatorURL: str | None = None
     fingerprint: str | None = None
-
-    @field_validator("labels")
-    @classmethod
-    def require_alertname_and_service(cls, labels: dict[str, str]) -> dict[str, str]:
-        if "alertname" not in labels:
-            raise ValueError("alert labels missing required 'alertname'")
-        if "service" not in labels:
-            raise ValueError("alert labels missing required 'service'")
-        return labels
+    # No label is required here. An alert missing the alertname or the service label is
+    # recorded as ignored by intake.classify, not rejected, so it can never be a 422 or a 500.
 
 
 class AlertmanagerWebhookPayload(BaseModel):
