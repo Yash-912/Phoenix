@@ -1,0 +1,54 @@
+# Sample phoenix.yaml. Copy it, edit the names, and point PHOENIX_CONFIG at it
+# (the default is ./phoenix.yaml). Phoenix refuses to start if a required part is
+# missing or invalid, and names the field. Secrets are never written here: a
+# *_env setting holds the NAME of an environment variable.
+
+backends:
+  prometheus: http://prometheus:9090
+  loki: http://loki:3100
+  compose:                          # required by the builtin actuator driver
+    project: shop
+    file: /compose/docker-compose.yml
+
+services:                           # a service that is not listed is invisible to Phoenix
+  - name: orders                    # written once; container, compose_service,
+    restart: true                   # prometheus_job and alert_label_value default to it
+    config_keys: [POOL_SIZE]        # keys config rollback may restore (non-secret only)
+    repo:
+      path: /repos/shop
+      source_dir: orders
+      base_branch: main
+      install_command: pip install -r requirements.txt
+      test_command: pytest
+  - name: storefront
+    container: shop-storefront-1    # any derived name can be overridden
+    prometheus_job: storefront-app
+    queries:                        # per-service query override
+      error_rate: 'rate(storefront_errors_total{job="{service}"}[5m])'
+
+alerts:
+  service_label: service            # the alert label that carries the service name
+  extra_names: []                   # added to HighErrorRate, HighLatency, ServiceDown
+
+# queries and selectors are templates with a {service} placeholder.
+# queries:
+#   up: 'up{job="{service}"}'
+# selectors:
+#   logs: '{container="{service}"}'
+
+actuator:
+  driver: builtin                   # builtin or webhook
+  url: http://actuator:8080
+  token_env: PHOENIX_ACTUATOR_TOKEN # webhook driver uses secret_env instead
+
+soak_window_seconds: 600
+
+policy:
+  execution_policy: guarded         # guarded or autonomous_lab
+  approvers: []
+  approval_ttl_seconds: 900
+
+model:
+  base_url: http://llm:8000/v1
+  model: your-model-name
+  api_key_env: LLM_API_KEY

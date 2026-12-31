@@ -44,6 +44,7 @@ from dataclasses import dataclass
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.types import Command
 
+from phoenix.config import load_or_exit
 from phoenix.graph import approvals, safety_policy
 from phoenix.graph.graph import build_graph
 from phoenix.graph.memory import remember_run
@@ -303,8 +304,14 @@ def run_forever() -> None:
         time.sleep(POLL_INTERVAL_SECONDS)
 
 
-if __name__ == "__main__":
+def main() -> None:
+    """Process entry point: read phoenix.yaml (a bad file exits non-zero), then poll."""
+    load_or_exit()
     try:
         run_forever()
     finally:
         close_persistence()
+
+
+if __name__ == "__main__":
+    main()

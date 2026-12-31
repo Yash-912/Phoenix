@@ -11,11 +11,14 @@ from fastapi.staticfiles import StaticFiles
 
 import db
 import incident_trace
+from phoenix.config import load_or_exit
 from schemas import AlertmanagerWebhookPayload, ApprovalDecision
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # The file is read before anything else is opened: a bad one stops the process here.
+    app.state.settings = load_or_exit()
     db.pool.open()
     yield
     db.pool.close()
