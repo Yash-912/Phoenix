@@ -1,6 +1,6 @@
 """Scenario 1: deploy the bad v18 artifact.
 
-Usage: python -m chaos.deploy_bad_v18 [--reset]
+Usage: python -m examples.lab.chaos.deploy_bad_v18 [--reset]
 
 This used to flip a process-local flag via POST /chaos/break, which a container
 restart silently cleared -- so "restart fixes it" was an artifact of where the

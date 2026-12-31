@@ -199,9 +199,9 @@ def suggest_paths(path: str, limit: int = 3) -> list[str]:
     """Existing paths a wrong `path` probably meant. Always real paths, never a guess.
 
     A segment that does not exist is matched against its real siblings (so
-    `services/payment_service/app.py` finds `services/payment-service/app.py`); a name that
+    `services/foo_bar/app.py` finds `services/foo-bar/app.py`); a name that
     matches nothing there is looked for one level down in every directory (so a bare
-    `payment_service` or `worker` finds `services/payment-service` and `services/worker-service`).
+    `foo_bar` or `bar` finds `services/foo-bar` and `services/bar-service`).
     """
     parts = [p for p in Path(str(path).replace("\\", "/")).parts if p not in ("", ".", "/")]
     if not parts or ".." in parts:

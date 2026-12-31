@@ -12,7 +12,7 @@ services:
       # POST=1 would open /containers/create and /containers/{id}/exec, which
       # with the socket mounted is host-root equivalent. The template allows GET
       # on /containers/{name}/json and POST on restart, pause and unpause only.
-      - ./infra/docker-socket-proxy/haproxy.cfg.template:/usr/local/etc/haproxy/haproxy.cfg.template:ro
+      - ../../infra/docker-socket-proxy/haproxy.cfg.template:/usr/local/etc/haproxy/haproxy.cfg.template:ro
     ports:
       - "127.0.0.1:2375:2375"
     networks:
@@ -63,12 +63,17 @@ services:
       - postgres
       - redis
 
+  # Disabled. The lab's payment service stored its charges in Phoenix's own
+  # database (a charges table and a payment_app role, both removed from
+  # phoenix/db/init). Phoenix's database is now the only database and the lab's
+  # payment database has no replacement, so this service cannot work. It stays
+  # here, behind a profile nothing starts, only so the example can be read.
   payment-service:
     build: ./services/payment-service
     container_name: payment-service
+    profiles: ["payment-disabled"]
     environment:
       - CHAOS_ENABLED=true
-      - DATABASE_URL=postgresql://payment_app:${PAYMENT_APP_PASSWORD}@postgres:5432/phoenix
     ports:
       - "8003:8000"
     networks:
@@ -106,7 +111,6 @@ services:
       - phoenix-net
     depends_on:
       - auth-service
-      - payment-service
       - checkout-service
 
   redis:
@@ -152,7 +156,7 @@ services:
     image: prom/prometheus:v2.54.1
     container_name: prometheus
     volumes:
-      - ./observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ../../observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./observability/prometheus/alert.rules.yml:/etc/prometheus/alert.rules.yml:ro
     ports:
       - "9091:9090"
@@ -163,7 +167,7 @@ services:
     image: prom/alertmanager:v0.27.0
     container_name: alertmanager
     volumes:
-      - ./observability/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - ../../observability/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
     ports:
       - "9093:9093"
     networks:
@@ -175,7 +179,7 @@ services:
     ports:
       - "3100:3100"
     volumes:
-      - ./observability/loki/loki-config.yml:/etc/loki/local-config.yaml:ro
+      - ../../observability/loki/loki-config.yml:/etc/loki/local-config.yaml:ro
     command: -config.file=/etc/loki/local-config.yaml
     networks:
       - phoenix-net
@@ -184,7 +188,7 @@ services:
     image: grafana/promtail:3.1.1
     container_name: promtail
     volumes:
-      - ./observability/promtail/promtail-config.yml:/etc/promtail/config.yml:ro
+      - ../../observability/promtail/promtail-config.yml:/etc/promtail/config.yml:ro
       - /var/run/docker.sock:/var/run/docker.sock:ro
     command: -config.file=/etc/promtail/config.yml
     networks:
@@ -209,7 +213,6 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: phoenix
       PHOENIX_APP_PASSWORD: ${PHOENIX_APP_PASSWORD}
-      PAYMENT_APP_PASSWORD: ${PAYMENT_APP_PASSWORD}
       # Read by 010_create_slack_bridge_role.sh on a fresh volume. Empty makes the role
       # unable to log in, which is what a lab with no Slack bridge wants.
       SLACK_BRIDGE_PASSWORD: ${SLACK_BRIDGE_PASSWORD:-}
@@ -217,7 +220,7 @@ services:
       - "5432:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
-      - ./phoenix/db/init:/docker-entrypoint-initdb.d:ro
+      - ../../phoenix/db/init:/docker-entrypoint-initdb.d:ro
     networks:
       - phoenix-net
     healthcheck:
@@ -227,7 +230,7 @@ services:
       retries: 5
 
   phoenix-api:
-    build: ./phoenix/api
+    build: ../../phoenix/api
     container_name: phoenix-api
     environment:
       DATABASE_URL: postgresql://phoenix_app:${PHOENIX_APP_PASSWORD}@postgres:5432/phoenix
@@ -250,7 +253,7 @@ services:
   # own database role can touch one table (see 010_create_slack_bridge_role.sh).
   slack-bridge:
     build:
-      context: ./phoenix
+      context: ../../phoenix
       dockerfile: slack/Dockerfile
     container_name: slack-bridge
     profiles: ["slack"]

@@ -1,6 +1,6 @@
 """How the bridge ships: its image, its compose service and the environment template.
 
-These read docker-compose.yml, the Dockerfile and .env.example as text, like
+These read examples/lab/docker-compose.yml, the Dockerfile and .env.example as text, like
 phoenix/test_compose_env.py does for the API: no YAML dependency and no docker. The facts they
 hold are the ones that keep the bridge safe to run. It is opt-in, publishes no port, runs as
 an ordinary user, takes every secret from the host environment, and keeps the database
@@ -11,7 +11,7 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-COMPOSE = ROOT / "docker-compose.yml"
+COMPOSE = ROOT / "examples" / "lab" / "docker-compose.yml"
 ENV_EXAMPLE = ROOT / ".env.example"
 DOCKERFILE = ROOT / "phoenix" / "slack" / "Dockerfile"
 DOCKERIGNORE = ROOT / "phoenix" / ".dockerignore"
@@ -107,7 +107,7 @@ def test_a_crash_is_retried_a_few_times_not_forever():
 def test_the_image_is_built_from_the_phoenix_folder_so_the_package_layout_is_kept():
     block = "\n".join(_service("slack-bridge"))
 
-    assert re.search(r"^\s+context: \./phoenix$", block, re.MULTILINE)
+    assert re.search(r"^\s+context: \.\./\.\./phoenix$", block, re.MULTILINE)
     assert re.search(r"^\s+dockerfile: slack/Dockerfile$", block, re.MULTILINE)
 
 

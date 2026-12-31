@@ -26,7 +26,7 @@ def get_container_state(container_name: str) -> dict:
 
     Never touches /var/run/docker.sock directly — every request goes through
     the proxy on port 2375. Its allowlist (infra/docker-socket-proxy/
-    haproxy.cfg.template, mounted by docker-compose.yml) permits GET on
+    haproxy.cfg.template, mounted by the compose stack) permits GET on
     /containers/{name}/json, which is the one call made here; the only POSTs it
     lets through are restart, pause and unpause, used by remediation_tool.
     """

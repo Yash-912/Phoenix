@@ -2,7 +2,7 @@
 
 phoenix/api/main.py refuses every approval decision when PHOENIX_APPROVAL_TOKEN is
 empty, and the compose file used to pass only DATABASE_URL, so the dashboard's
-approve button always got a 503. These tests read docker-compose.yml and
+approve button always got a 503. These tests read examples/lab/docker-compose.yml and
 .env.example as text (no YAML dependency, no docker).
 """
 
@@ -10,7 +10,7 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-COMPOSE = ROOT / "docker-compose.yml"
+COMPOSE = ROOT / "examples" / "lab" / "docker-compose.yml"
 ENV_EXAMPLE = ROOT / ".env.example"
 
 API_READS = ("PHOENIX_APPROVAL_TOKEN", "PHOENIX_APPROVERS")

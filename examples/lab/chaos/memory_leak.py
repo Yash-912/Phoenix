@@ -1,6 +1,6 @@
 """Scenario 3: memory leak — start unbounded cache growth on worker.
 
-Usage: python -m chaos.memory_leak [--reset]
+Usage: python -m examples.lab.chaos.memory_leak [--reset]
 """
 
 from __future__ import annotations

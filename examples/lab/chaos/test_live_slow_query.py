@@ -10,7 +10,7 @@ application contract (phoenix/test_payment_service_charge.py) is the one that
 must always pass.
 
 Run with:
-    PHOENIX_RUN_CHAOS_LIVE=1 python -m pytest chaos/test_live_slow_query.py -v -s
+    PHOENIX_RUN_CHAOS_LIVE=1 python -m pytest examples/lab/chaos/test_live_slow_query.py -v -s
 """
 
 import os

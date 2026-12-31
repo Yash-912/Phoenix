@@ -1,8 +1,8 @@
 """Choosing which config value to roll back to.
 
 The config equivalent of rollback_target.py: a deployment history that already
-exists for image rollbacks also carries config changes (see
-chaos/config_pool.py), so the same history answers "what was this key's
+exists for image rollbacks also carries config changes (written by
+a config chaos script), so the same history answers "what was this key's
 last known-good value" without a second storage mechanism.
 
 **Why a value and not a version.** An image rollback restores an artifact that

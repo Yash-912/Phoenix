@@ -1,4 +1,4 @@
-# The Slack bridge builds with this folder as its context (docker-compose.yml, slack-bridge).
+# The Slack bridge builds with this folder as its context (the slack-bridge compose service).
 # Only the bridge package goes into the image; the graph, the API and the tools stay out.
 *
 !__init__.py

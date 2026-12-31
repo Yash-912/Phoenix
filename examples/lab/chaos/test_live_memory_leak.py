@@ -11,7 +11,7 @@ normal application contract (phoenix/test_worker_service_cache.py) is the one
 that must always pass.
 
 Run with:
-    PHOENIX_RUN_CHAOS_LIVE=1 python -m pytest chaos/test_live_memory_leak.py -v -s
+    PHOENIX_RUN_CHAOS_LIVE=1 python -m pytest examples/lab/chaos/test_live_memory_leak.py -v -s
 """
 
 import os

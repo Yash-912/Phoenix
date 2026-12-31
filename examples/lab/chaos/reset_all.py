@@ -1,4 +1,4 @@
-"""Reset all services to healthy. Usage: python -m chaos.reset_all."""
+"""Reset all services to healthy. Usage: python -m examples.lab.chaos.reset_all."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import sys
 
 import requests
 
-from chaos import config_pool, deploy_bad_v18, memory_leak, slow_query
+from examples.lab.chaos import config_pool, deploy_bad_v18, memory_leak, slow_query
 from chaos.lib import deploy_tracker
 from chaos.lib.deployer import DeploymentError
 

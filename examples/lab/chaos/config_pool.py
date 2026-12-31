@@ -10,7 +10,7 @@ script drives its own concurrent /validate load after applying the change. With
 the pool at its normal size the same load is served without a single error, so
 the failures this produces belong to the config and to nothing else.
 
-Usage: python -m chaos.config_pool [--reset] [--no-load]
+Usage: python -m examples.lab.chaos.config_pool [--reset] [--no-load]
 """
 
 from __future__ import annotations

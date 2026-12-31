@@ -26,7 +26,7 @@ any evidence call against checkout-service leaks a nonzero deploy signal
 regardless of what actually happened, which would contaminate the very
 ambiguity this scenario needs. payment-service carries no such label.
 
-Usage: python -m chaos.ambiguous [--reset]
+Usage: python -m examples.lab.chaos.ambiguous [--reset]
 """
 
 from __future__ import annotations

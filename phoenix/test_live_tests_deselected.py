@@ -10,8 +10,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 LIVE_FILES = [
-    "chaos/test_live_memory_leak.py",
-    "chaos/test_live_slow_query.py",
+    "examples/lab/chaos/test_live_memory_leak.py",
+    "examples/lab/chaos/test_live_slow_query.py",
     "phoenix/test_tier3_e2e.py",
 ]
 
@@ -38,6 +38,6 @@ def test_live_marker_selects_every_live_file():
 
 
 def test_default_run_collects_no_test_from_a_live_file():
-    _, out = _collect("phoenix", "chaos")
+    _, out = _collect("phoenix", "chaos", "examples/lab/chaos")
     for f in LIVE_FILES:
         assert f"{f}::" not in out

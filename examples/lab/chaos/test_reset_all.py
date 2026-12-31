@@ -5,7 +5,7 @@ so reset_all redeploys the good version when the running one is not it -- and
 leaves a healthy checkout alone, since each redeploy recreates the container and
 writes a deployment marker."""
 
-from chaos import deploy_bad_v18, reset_all
+from examples.lab.chaos import deploy_bad_v18, reset_all
 
 
 class _Response:

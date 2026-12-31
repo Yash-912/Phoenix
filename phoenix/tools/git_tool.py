@@ -2,7 +2,7 @@
 
 Both functions shell out to the real `git` binary against this checkout --
 nothing here fabricates a commit or a diff. The same discipline
-chaos/lib/deployer.py uses for compose applies here: a fixed argv, shell=False,
+the compose actuator uses for compose applies here: a fixed argv, shell=False,
 and every caller-supplied value validated against an allowlisted shape before
 it reaches the subprocess, so there is no string path from a hypothesis or an
 LLM's free text to an arbitrary git/shell flag.

@@ -1,6 +1,6 @@
 """Scenario 2: query regression — enable slow query on payment.
 
-Usage: python -m chaos.slow_query [--reset]
+Usage: python -m examples.lab.chaos.slow_query [--reset]
 """
 
 from __future__ import annotations

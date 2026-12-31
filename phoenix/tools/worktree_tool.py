@@ -1,7 +1,7 @@
 """Applying a Tier 3 patch only ever happens inside a disposable git worktree,
 never on the checkout this process itself is running from.
 
-Mirrors chaos/lib/deployer.py's discipline: every subprocess call is a fixed
+Mirrors the compose actuator's discipline: every subprocess call is a fixed
 argv run with shell=False, every caller-supplied value (branch name, file
 path) is validated against an allowlisted shape first, and nothing here
 trusts a string enough to hand it to a shell. The one new risk this module

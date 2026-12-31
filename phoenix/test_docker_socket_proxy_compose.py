@@ -19,7 +19,7 @@ import pytest
 from phoenix.tools import remediation_tool
 
 ROOT = Path(__file__).resolve().parents[1]
-COMPOSE = ROOT / "docker-compose.yml"
+COMPOSE = ROOT / "examples" / "lab" / "docker-compose.yml"
 TEMPLATE = ROOT / "infra" / "docker-socket-proxy" / "haproxy.cfg.template"
 
 RULE = re.compile(
@@ -105,7 +105,7 @@ def test_everything_else_is_denied(method, path):
 
 def test_compose_mounts_the_template_and_enables_no_proxy_flags():
     block = "\n".join(_service_block())
-    assert "./infra/docker-socket-proxy/haproxy.cfg.template:/usr/local/etc/haproxy/haproxy.cfg.template:ro" in block
+    assert "../../infra/docker-socket-proxy/haproxy.cfg.template:/usr/local/etc/haproxy/haproxy.cfg.template:ro" in block
     assert "environment:" not in block, "access is decided by the template, not env flags"
 
 
