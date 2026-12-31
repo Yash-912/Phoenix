@@ -123,3 +123,123 @@ def test_no_phoenix_module_reads_deployments_from_files_any_more():
         text = (Path(__file__).resolve().parents[1] / rel).read_text(encoding="utf-8")
         assert "deploy_tracker" not in text, rel
         assert "chaos" not in text, rel
+
+
+# --- the soak rule's reads and writes ------------------------------------------------
+
+
+class _Outcome:
+    def __init__(self, rowcount=0, rows=()):
+        self.rowcount = rowcount
+        self._rows = list(rows)
+
+    def fetchall(self):
+        return self._rows
+
+
+class _WritePool:
+    def __init__(self, rowcount=1, rows=(), error=None):
+        self.rowcount, self.rows, self.error = rowcount, rows, error
+        self.executed, self.commits = [], 0
+
+    def connection(self):
+        pool = self
+
+        class _Conn:
+            def __enter__(self):
+                if pool.error:
+                    raise pool.error
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def execute(self, sql, params=None):
+                pool.executed.append((" ".join(sql.split()), params))
+                return _Outcome(pool.rowcount, pool.rows)
+
+            def commit(self):
+                pool.commits += 1
+
+        return _Conn()
+
+
+def test_marking_good_is_a_conditional_update_from_unverified_only(monkeypatch):
+    pool = _WritePool(rowcount=1)
+    monkeypatch.setattr(persist, "_get_pool", lambda: pool)
+
+    assert marker_store.soak_mark_good(7) is True
+
+    sql, params = pool.executed[0]
+    assert sql.startswith("UPDATE markers SET state = 'good'")
+    assert "WHERE id = %(id)s AND state = 'unverified'" in sql
+    assert params == {"id": 7}
+    assert pool.commits == 1
+
+
+def test_marking_good_a_marker_that_is_no_longer_unverified_changes_nothing(monkeypatch):
+    pool = _WritePool(rowcount=0)
+    monkeypatch.setattr(persist, "_get_pool", lambda: pool)
+
+    assert marker_store.soak_mark_good(7) is False
+
+
+def test_recording_a_result_only_touches_an_unverified_marker_and_never_its_state(monkeypatch):
+    pool = _WritePool(rowcount=1)
+    monkeypatch.setattr(persist, "_get_pool", lambda: pool)
+
+    assert marker_store.soak_record_unverified(7, "prometheus_unreachable") is True
+
+    sql, params = pool.executed[0]
+    assert "SET soak_result = %(result)s" in sql
+    assert "state =" not in sql.split("WHERE")[0]
+    assert "AND state = 'unverified'" in sql
+    assert params == {"id": 7, "result": "prometheus_unreachable"}
+
+
+def test_a_result_that_is_not_one_of_the_known_ones_is_refused(monkeypatch):
+    pool = _WritePool()
+    monkeypatch.setattr(persist, "_get_pool", lambda: pool)
+
+    for bad in ("quiet", "good", "", None):
+        with pytest.raises(ValueError):
+            marker_store.soak_record_unverified(7, bad)
+    assert pool.executed == []
+
+
+def test_the_soak_list_asks_only_for_unverified_markers_whose_alert_has_not_fired(monkeypatch):
+    when = datetime(2026, 12, 31, 12, tzinfo=timezone.utc)
+    pool = _WritePool(rows=[(3, "orders", when)])
+    monkeypatch.setattr(persist, "_get_pool", lambda: pool)
+
+    rows = marker_store.markers_to_soak()
+
+    assert rows == [{"id": 3, "service": "orders", "recorded_at": when}]
+    sql = pool.executed[0][0]
+    assert "WHERE state = 'unverified'" in sql
+    assert "soak_result IS NULL OR soak_result IN ('prometheus_unreachable', 'prometheus_unreadable')" in sql
+
+
+def test_soak_reads_and_writes_raise_when_the_database_cannot_be_reached(monkeypatch):
+    monkeypatch.setattr(persist, "_get_pool", lambda: None)
+    with pytest.raises(marker_store.MarkerStoreError):
+        marker_store.soak_mark_good(1)
+    with pytest.raises(marker_store.MarkerStoreError):
+        marker_store.markers_to_soak()
+
+    monkeypatch.setattr(persist, "_get_pool", lambda: _WritePool(error=OSError("down")))
+    with pytest.raises(marker_store.MarkerStoreError):
+        marker_store.soak_mark_good(1)
+
+
+def test_only_the_soak_rule_sets_a_marker_good():
+    """No module but marker_store writes state = 'good', and the API cannot change a state at all."""
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    for path in root.rglob("*.py"):
+        if path.name.startswith("test_") or path.name == "marker_store.py":
+            continue
+        assert "state = 'good'" not in path.read_text(encoding="utf-8"), path
+    assert "UPDATE markers" not in (root / "api" / "db.py").read_text(encoding="utf-8")
+
