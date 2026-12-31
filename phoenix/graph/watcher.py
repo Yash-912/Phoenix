@@ -45,7 +45,7 @@ from langgraph.checkpoint.memory import MemorySaver
 from langgraph.types import Command
 
 from phoenix.config import load_or_exit
-from phoenix.graph import approvals, safety_policy
+from phoenix.graph import approvals, safety_policy, soak
 from phoenix.graph.graph import build_graph
 from phoenix.graph.memory import remember_run
 from phoenix.graph.persist import close_persistence, list_unhandled_incidents, max_incident_id, record_audit
@@ -285,6 +285,18 @@ def resume_answered() -> list[int]:
     return resumed
 
 
+def run_soak_pass() -> None:
+    """Check the markers whose soak window has ended. Never raises: a pass that cannot run
+    (no database, no configuration) leaves every marker unverified and is tried again."""
+    try:
+        settled = soak.check_active_config()
+    except Exception as exc:  # noqa: BLE001 - the soak check must never stop the watcher
+        print(f"[watcher] soak check skipped this pass: {type(exc).__name__}: {exc}")
+        return
+    for marker_id, result in settled.items():
+        print(f"[watcher] marker {marker_id} soak result: {result}")
+
+
 def run_forever() -> None:
     """Poll forever, starting from a floor set once at startup.
 
@@ -302,6 +314,7 @@ def run_forever() -> None:
     while True:
         resume_answered()
         poll_once(floor)
+        run_soak_pass()
         time.sleep(POLL_INTERVAL_SECONDS)
 
 
