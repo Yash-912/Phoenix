@@ -49,7 +49,7 @@ OTHER_LAB_REFERENCES = {
 def _phoenix_sources():
     """Every non-test text file Phoenix ships, keyed by its path under phoenix/.
 
-    api/fixtures/ is left out on purpose: those are canned incident records for
+    api/fixtures/ and tools/sample_repo/ are left out on purpose. The fixtures are canned incident records for
     the dashboard dev server, and two of them quote lab file paths as sample data
     (services/payment-service/app.py in a sample diff). Replacing the sample data
     is ticket 22's contract work (remove lab constants), not a code reference.
