@@ -167,6 +167,50 @@ def record_rollback_marker(service: str, target_id: int, from_id: int) -> int:
     return rows[0][0]
 
 
+# A config rollback records the state it leaves: the marker it rolled back from (image and git
+# reference unchanged, because a config rollback redeploys nothing) with the one restored key
+# put back from the target's snapshot. The value is taken by the database from the target's
+# own row, so it never passes through Python and no caller can supply one.
+INSERT_CONFIG_ROLLBACK_MARKER = """
+INSERT INTO markers (service, image, git_ref, config, replaces_id, rolled_back_from_id)
+SELECT f.service, f.image, f.git_ref,
+    COALESCE(f.config, '{}'::jsonb) || jsonb_build_object(%(key)s::text, t.config -> %(key)s),
+    (SELECT id FROM markers WHERE service = %(service)s ORDER BY recorded_at DESC, id DESC LIMIT 1),
+    %(from_id)s
+FROM markers f, markers t
+WHERE f.id = %(from_id)s AND f.service = %(service)s
+  AND t.id = %(target)s AND t.service = %(service)s AND t.config ? %(key)s
+RETURNING id
+"""
+
+
+def record_config_rollback_marker(service: str, key: str, target_id: int, from_id: int) -> int:
+    """Insert Phoenix's own marker for a config rollback of `key` to `target_id` from `from_id`; return its id.
+
+    Raises MarkerStoreError when nothing was inserted (including a target snapshot that does not hold `key`).
+    """
+    if not _is_id(target_id) or not _is_id(from_id):
+        raise ValueError("a rollback marker needs two marker ids")
+    if not isinstance(key, str) or not key:
+        raise ValueError("a config rollback marker needs the key that was restored")
+    pool = _pool_or_raise("the rollback marker was not recorded")
+    try:
+        with pool.connection() as conn:
+            conn.execute(LOCK_SERVICE_MARKERS, {"lock_key": f"markers:{service}"})
+            rows = conn.execute(
+                INSERT_CONFIG_ROLLBACK_MARKER,
+                {"service": service, "key": key, "target": target_id, "from_id": from_id},
+            ).fetchall()
+            conn.commit()
+    except Exception as exc:  # noqa: BLE001
+        raise MarkerStoreError(f"the rollback marker was not recorded: {type(exc).__name__}") from exc
+    if len(rows) != 1:
+        raise MarkerStoreError(
+            f"the rollback marker was not recorded: marker {target_id} holds no {key} for {service}"
+        )
+    return rows[0][0]
+
+
 def soak_mark_good(marker_id: int) -> bool:
     """Make an unverified marker good. False when it was no longer unverified (nothing changed)."""
     return _conditional_update(MARK_GOOD, {"id": marker_id}, f"marker {marker_id} becoming good")

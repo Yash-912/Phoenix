@@ -752,16 +752,18 @@ def _config_run(monkeypatch, *, running_value="1", history=None) -> list[dict]:
         remediation_policy, "inspect_health",
         lambda name: {"app": {"status": "ok", "db_pool_size": running_value}},
     )
+    # The target comes from the service's markers: a good one holding 10, then the regression.
     monkeypatch.setattr(
-        "phoenix.graph.config_rollback_target.get_recent_deployments",
-        lambda service, limit=10: {
-            "status": "ok",
-            "deployments": payloads["get_recent_deployments"]["deployments"]},
+        marker_store, "recent_markers",
+        lambda service, limit=10: [
+            {**_marker(2, "same"), "config": {"DB_POOL_SIZE": "1"}},
+            {**_marker(1, "same", "good"), "config": {"DB_POOL_SIZE": "10"}},
+        ],
     )
     monkeypatch.setitem(
         dispatch.TIER_2_DISPATCH, "rollback_config",
         lambda service, *args: rolled_back.append({"service": service, "args": args})
-        or {"status": "ok", "to_value": args[1]},
+        or {"status": "ok", "to_value": "10"},
     )
     monkeypatch.setattr(
         verification, "run_check",
@@ -787,14 +789,14 @@ def test_a_confident_config_finding_rolls_back_to_the_known_good_pool_size(monke
     assert final["planned_action"]["action"] == "rollback_config"
     assert final["planned_action"]["check"] == "config"
     assert rolled_back == [{"service": AUTH_SERVICE,
-                            "args": ("DB_POOL_SIZE", "10", "2026-10-02T08:00:00+00:00")}]
+                            "args": ("DB_POOL_SIZE", "1", "2")}]
     assert final["verification_result"]["outcome"] == "pass"
     assert final["status"] == "resolved"
 
 
-def test_a_config_run_with_no_configurable_key_for_the_service_takes_no_action(monkeypatch):
-    """A service with no declared key is as valid a refusal as history offering
-    nothing safe -- this run targets checkout-service, which has none."""
+def test_a_config_run_with_no_configurable_key_for_the_service_escalates_and_takes_no_action(monkeypatch):
+    """A service with no declared key cannot say which key to restore, so the run
+    escalates rather than quietly ending -- this run targets checkout-service, which has none."""
     rolled_back = _config_run(monkeypatch)
     monkeypatch.setitem(
         dispatch.TIER_2_DISPATCH, "rollback_config",
@@ -806,8 +808,54 @@ def test_a_config_run_with_no_configurable_key_for_the_service_takes_no_action(m
     )
 
     assert rolled_back == []
-    assert final["status"] == "action_unavailable"
+    assert final["status"] == "escalated"
+    assert "no_single_config_key" in final["escalation_reason"]
     assert final["remediation_attempts"] == 0
+
+
+def test_a_config_run_with_no_good_snapshot_escalates_and_takes_no_action(monkeypatch):
+    rolled_back = _config_run(monkeypatch)
+    monkeypatch.setattr(
+        marker_store, "recent_markers",
+        lambda service, limit=10: [
+            {**_marker(2, "same"), "config": {"DB_POOL_SIZE": "1"}},
+            {**_marker(1, "same"), "config": {"DB_POOL_SIZE": "10"}},  # unverified: never a target
+        ],
+    )
+    monkeypatch.setitem(
+        dispatch.TIER_2_DISPATCH, "rollback_config",
+        lambda *a: pytest.fail("no good snapshot exists"),
+    )
+
+    final = _final(
+        graph.build_graph().invoke(AgentState(incident_id=1, service_name=AUTH_SERVICE, token_budget=100000,
+                                              max_iterations=5, policy_mode="autonomous_lab"))
+    )
+
+    assert rolled_back == []
+    assert final["status"] == "escalated"
+    assert "no_target" in final["escalation_reason"]
+    assert final["remediation_attempts"] == 0
+
+
+def test_a_config_finding_about_an_unlisted_key_never_reaches_a_rollback(monkeypatch):
+    """The hypothesis may say whatever it likes about a secret; only the listed key is ever planned."""
+    rolled_back = _config_run(monkeypatch)
+    monkeypatch.setattr(
+        marker_store, "recent_markers",
+        lambda service, limit=10: [
+            {**_marker(2, "same"), "config": {"DB_POOL_SIZE": "1", "DB_PASSWORD": "rotated"}},
+            {**_marker(1, "same", "good"), "config": {"DB_POOL_SIZE": "10", "DB_PASSWORD": "old"}},
+        ],
+    )
+
+    final = _final(
+        graph.build_graph().invoke(AgentState(incident_id=1, service_name=AUTH_SERVICE, token_budget=100000,
+                                              max_iterations=5, policy_mode="autonomous_lab"))
+    )
+
+    assert [call["args"][0] for call in rolled_back] == ["DB_POOL_SIZE"]
+    assert "DB_PASSWORD" not in repr(final["planned_action"])
 
 
 def test_a_service_already_reporting_the_good_pool_size_is_not_rolled_back_again(monkeypatch):

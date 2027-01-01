@@ -64,6 +64,11 @@ class ObserverConfig:
         keys = self._services[service_name].config_keys
         return keys[0] if len(keys) == 1 else None
 
+    def config_keys(self, service_name: str) -> tuple[str, ...]:
+        """Every config key phoenix.yaml lists for the service. Raises UnknownServiceError for one not configured."""
+        self.registry.resolve(service_name)
+        return tuple(self._services[service_name].config_keys)
+
     def log_selector(self, service_name: str) -> str:
         return self.registry.resolve(service_name).log_selector
 
