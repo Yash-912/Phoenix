@@ -34,6 +34,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Callable, Iterable, Mapping, Protocol
 
+from phoenix.builtin_driver import build_builtin_driver
 from phoenix.config import ActuatorSettings, Settings
 
 STARTED = "actuator_action_started"
@@ -110,7 +111,7 @@ def _unimplemented(name: str) -> Callable[[ActuatorSettings], Driver]:
 
 # Tickets 14 (builtin) and 15 (webhook) replace these entries with real drivers.
 DRIVER_FACTORIES: dict[str, Callable[[ActuatorSettings], Driver]] = {
-    "builtin": _unimplemented("builtin"),
+    "builtin": build_builtin_driver,
     "webhook": _unimplemented("webhook"),
 }
 

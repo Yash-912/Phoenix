@@ -44,6 +44,10 @@ def settings(tmp_path, **actuator):
     return load_settings(path, ENV)
 
 
+def webhook_settings(tmp_path):
+    return settings(tmp_path, driver="webhook", url="http://hook.example/deploy", secret_env="PHOENIX_ACTUATOR_SECRET")
+
+
 class FakeDriver:
     def __init__(self, fail=None, result=None, on_call=None):
         self.calls = []
@@ -392,7 +396,8 @@ def test_an_unknown_driver_is_refused_at_startup(tmp_path):
 
 def test_a_valid_but_unimplemented_driver_fails_closed_and_escalates(tmp_path):
     audit = FakeAudit()
-    act = build_actuator(settings(tmp_path), audit)  # real factory table: tickets 14 and 15 fill it
+    # real factory table; the builtin driver is real now (ticket 14), so the webhook stub stands in
+    act = build_actuator(webhook_settings(tmp_path), audit)
 
     outcome = act.restart(1, "orders")
 

@@ -50,6 +50,15 @@ def client(monkeypatch, tmp_path):
         calls.append(("list", service, limit))
         return listed
 
+    # Recording a marker asks the builtin actuator to keep; here it is a fake that accepts,
+    # so no test in this file reaches for the network. test_deployments_keep.py covers keep.
+    from phoenix import actuator as actuator_module
+
+    class _AcceptsKeep:
+        def keep(self, service, marker_id):
+            return {"ok": True}
+
+    monkeypatch.setitem(actuator_module.DRIVER_FACTORIES, "builtin", lambda settings: _AcceptsKeep())
     monkeypatch.setattr(db, "record_marker", record_marker)
     monkeypatch.setattr(db, "list_markers", list_markers)
     test_client = TestClient(main.app)

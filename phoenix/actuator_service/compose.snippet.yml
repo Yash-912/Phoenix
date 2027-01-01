@@ -1,0 +1,42 @@
+# The actuator as a Compose service, for the Phoenix stack to include (ticket 21 owns that
+# file). Not part of any running stack on its own.
+#
+# - No `ports`: nothing is published. Phoenix's containers reach it as http://actuator:8080
+#   by joining actuator-internal, which is an internal network (no route out or in).
+# - The Docker socket is the one powerful thing it holds. DOCKER_GID is the host's docker
+#   group so the non-root user can open it; the image has no shell.
+# - The user's compose directory is mounted read-only at /compose, so backends.compose.file
+#   in phoenix.yaml must be a path under /compose. Relative bind mounts inside the user's
+#   compose file are resolved by the stack's owner (ticket 21). Override files go to a
+#   separate writable volume.
+
+services:
+  actuator:
+    build:
+      context: ../..
+      dockerfile: phoenix/actuator_service/Dockerfile
+    image: phoenix-actuator
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    group_add:
+      - "${DOCKER_GID:-999}"
+    networks: [actuator-internal]
+    environment:
+      PHOENIX_CONFIG: /etc/phoenix/phoenix.yaml
+      ACTUATOR_OVERRIDE_DIR: /overrides
+      PHOENIX_ACTUATOR_TOKEN: ${PHOENIX_ACTUATOR_TOKEN:-}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${PHOENIX_CONFIG_FILE:-./phoenix.yaml}:/etc/phoenix/phoenix.yaml:ro
+      - ${COMPOSE_DIR:-./}:/compose:ro
+      - actuator-overrides:/overrides
+    restart: unless-stopped
+
+networks:
+  actuator-internal:
+    internal: true
+
+volumes:
+  actuator-overrides:
