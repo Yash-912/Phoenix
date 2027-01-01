@@ -7,13 +7,13 @@ a row, the row picks an action, and an empty row is a first-class answer rather
 than a failure to find one.
 
 **Why the table is two rows wide.** Overload is genuinely ambiguous: memory
-exhaustion wants restart_service, queue saturation wants pause_worker, and nothing
+exhaustion wants restart_service, queue saturation would want a pause, and nothing
 in today's evidence separates the two. Adding pause as a fallback would be a
 guess, and a guess here is exactly the LLM-influenced decision this module
-exists to prevent. So pause_worker, resume_worker, and clear_approved_cache stay
-implemented and allowlisted in remediation_tool.py but unrouted. They enter
-CATEGORY_ACTIONS as a data change when a scenario demands them, which is the
-point of keeping the mapping a table rather than a branch.
+exists to prevent. The pause, resume and clear-cache tools that were once
+unrouted here have been removed along with the proxy's write rules; a new action
+would be an actuator action, entering CATEGORY_ACTIONS as a data change, which
+is the point of keeping the mapping a table rather than a branch.
 
 **Why deploy goes straight to Tier 2.** Phase 3 left it empty, and the reason
 recorded here was that restarting a service whose root cause was a bad deploy is
@@ -270,7 +270,7 @@ def _read_running_config_value(service_name: str, key: str) -> str | None:
 
 def _tier_2_args(action: str, target) -> tuple[str, ...]:
     """The dispatch args this target implies, keyed to rollback_config/
-    rollback_deployment's own signatures in remediation_tool.py."""
+    rollback_deployment's own signatures."""
     if action == "rollback_deployment":
         return (str(target.marker_id), str(target.from_marker_id))
     if action == "rollback_config":

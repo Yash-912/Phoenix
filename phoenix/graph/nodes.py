@@ -55,8 +55,8 @@ def _say(message: str = "") -> None:
 
 
 # The ONLY tools the LLM's decisions can ever result in executing.
-# Observer stays read-only: remediation actions (restart/pause/cache)
-# live in remediation_tool.py and are executor-only, never dispatched here.
+# Observer stays read-only: remediation actions go through the actuator,
+# executor-only, never dispatched here.
 TOOL_DISPATCH = {
     "query_prometheus": lambda args: query_prometheus_with_latency_measure(args["promql"]),
     "query_loki": lambda args: query_loki(args["logql"], args.get("minutes", 15)),

@@ -53,14 +53,14 @@ def test_no_observer_tool_name_collides_with_a_remediation_action():
 
 
 def test_both_tier_2_actions_are_bound_to_their_own_tool():
-    from phoenix.tools import remediation_tool
+    import importlib.util
 
     # The deployment rollback goes through the Actuator, not through remediation_tool.
     assert TIER_2_DISPATCH["rollback_deployment"].__name__ == "_rollback_deployment"
-    assert not hasattr(remediation_tool, "rollback_deployment")
     # The config rollback goes through the Actuator too, not through remediation_tool.
     assert TIER_2_DISPATCH["rollback_config"].__name__ == "_rollback_config"
-    assert not hasattr(remediation_tool, "rollback_config")
+    # remediation_tool itself is gone: the proxy is read-only.
+    assert importlib.util.find_spec("phoenix.tools.remediation_tool") is None
 
 
 def test_a_deployment_rollback_is_dispatched_with_the_incident_and_only_the_two_marker_ids(monkeypatch):

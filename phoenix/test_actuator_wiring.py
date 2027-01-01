@@ -4,6 +4,7 @@ the remediator node, the watcher's startup, and the absence of any direct restar
 Offline: a stub psycopg, a fake driver and a fake audit store.
 """
 
+import importlib.util
 import os
 import re
 from pathlib import Path
@@ -21,7 +22,6 @@ from phoenix.graph import persist, watcher
 from phoenix.graph import remediation_dispatch as dispatch
 from phoenix.graph.test_persist import _live, clean_persist  # noqa: F401 - the stub driver and its autouse reset
 from phoenix.test_actuator import DOC, ENV, FakeAudit, FakeDriver, settings, webhook_settings
-from phoenix.tools import remediation_tool
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -174,10 +174,10 @@ def _plan(container):
 # --- no direct restart remains ------------------------------------------------
 
 
-def test_remediation_tool_has_no_direct_restart():
-    assert not hasattr(remediation_tool, "restart_service")
-    assert "restart_service" not in remediation_tool.ALLOWED_DOCKER_ACTIONS
-    assert set(remediation_tool.ALLOWED_DOCKER_ACTIONS) == {"pause_worker", "resume_worker"}
+def test_there_is_no_direct_docker_write_module_at_all():
+    # Restart moved to the actuator; pause, resume and clear-cache were removed with
+    # the proxy's write rules, so remediation_tool has nothing left to hold.
+    assert importlib.util.find_spec("phoenix.tools.remediation_tool") is None
 
 
 def test_the_dispatch_table_does_not_bind_a_remediation_tool_restart():
