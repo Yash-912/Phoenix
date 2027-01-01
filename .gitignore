@@ -2,6 +2,8 @@
 .env
 .env.*
 !.env.example
+# Your copy of phoenix.example.yaml
+/phoenix.yaml
 .claude
 # Python
 agentic/

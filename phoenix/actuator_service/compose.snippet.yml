@@ -1,5 +1,7 @@
-# The actuator as a Compose service, for the Phoenix stack to include (ticket 21 owns that
-# file). Not part of any running stack on its own.
+# The actuator as a Compose service. The Phoenix stack (the compose file at the repository
+# root) includes this file with project_directory set to the repository root, so every
+# relative path below (the build context, ./phoenix.yaml, ./) is relative to that root.
+# Not a stack on its own.
 #
 # - No `ports`: nothing is published. Phoenix's containers reach it as http://actuator:8080
 #   by joining actuator-internal, which is an internal network (no route out or in).
@@ -7,13 +9,15 @@
 #   group so the non-root user can open it; the image has no shell.
 # - The user's compose directory is mounted read-only at /compose, so backends.compose.file
 #   in phoenix.yaml must be a path under /compose. Relative bind mounts inside the user's
-#   compose file are resolved by the stack's owner (ticket 21). Override files go to a
-#   separate writable volume.
+#   compose file are resolved by the stack's owner. Override files go to a separate
+#   writable volume.
+# - The image has no shell and the service has no health route, so the healthcheck opens a
+#   TCP connection to its port with the image's own python.
 
 services:
   actuator:
     build:
-      context: ../..
+      context: .
       dockerfile: phoenix/actuator_service/Dockerfile
     image: phoenix-actuator
     read_only: true
@@ -32,6 +36,11 @@ services:
       - ${PHOENIX_CONFIG_FILE:-./phoenix.yaml}:/etc/phoenix/phoenix.yaml:ro
       - ${COMPOSE_DIR:-./}:/compose:ro
       - actuator-overrides:/overrides
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import socket; socket.create_connection(('127.0.0.1', 8080), 3).close()"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
     restart: unless-stopped
 
 networks:

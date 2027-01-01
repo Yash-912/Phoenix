@@ -1,0 +1,167 @@
+# Phoenix as its own stack. Copy phoenix.example.yaml to phoenix.yaml and .env.example to
+# .env, edit both, then:
+#
+#   docker compose up -d                      # the API, the watcher, the database, the proxy, the actuator
+#   docker compose --profile slack up -d      # the same, plus the Slack approval bridge
+#
+# Needs Docker Compose 2.20 or newer (the actuator is pulled in with `include`).
+#
+# Phoenix does not run your system. It joins it: COMPOSE_DIR is the folder holding your
+# own compose file, REPOS_DIR the folder holding your clones, and the URLs in phoenix.yaml
+# (Prometheus, Loki, your services' health endpoints) must be reachable from the
+# phoenix-net network. To reach a network of your own, attach phoenix-api and
+# phoenix-watcher to it in a docker-compose.override.yml; nothing here assumes one.
+
+name: phoenix
+
+include:
+  # The actuator is defined once, in its own folder. It is not published, sits on an internal
+  # network only, and is the one container besides the proxy that holds the Docker socket.
+  - path: phoenix/actuator_service/compose.snippet.yml
+    project_directory: .
+
+services:
+  # Read-only view of the Docker socket: GET on container inspection, ping and version,
+  # and nothing else. Pinned by digest because the rule order inside the image decides what
+  # gets through. The allowlist is the template, not environment flags. Not published: the
+  # API and the watcher reach it by name.
+  docker-socket-proxy:
+    image: tecnativa/docker-socket-proxy@sha256:1f5038b54f06c3e18422902cf00ba21803d1c97805aae032e5e6673d532d3459
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./infra/docker-socket-proxy/haproxy.cfg.template:/usr/local/etc/haproxy/haproxy.cfg.template:ro
+    networks: [phoenix-net]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:2375/_ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:16.4
+    environment:
+      POSTGRES_USER: phoenix
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: phoenix
+      # Read by the .sh scripts in phoenix/db/init, which run on an empty volume only.
+      PHOENIX_APP_PASSWORD: ${PHOENIX_APP_PASSWORD:?set PHOENIX_APP_PASSWORD in .env}
+      # Empty leaves the bridge's role unable to log in, which is what no Slack bridge wants.
+      SLACK_BRIDGE_PASSWORD: ${SLACK_BRIDGE_PASSWORD:-}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      # Every migration, in name order, on a fresh volume.
+      - ./phoenix/db/init:/docker-entrypoint-initdb.d:ro
+    networks: [phoenix-net]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U phoenix -d phoenix"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  phoenix-api:
+    build:
+      context: .
+      dockerfile: phoenix/api/Dockerfile
+    environment:
+      PHOENIX_CONFIG: /etc/phoenix/phoenix.yaml
+      DATABASE_URL: postgresql://phoenix_app:${PHOENIX_APP_PASSWORD}@postgres:5432/phoenix
+      # An empty token makes the approval endpoint refuse every decision, so empty keeps it closed.
+      PHOENIX_APPROVAL_TOKEN: ${PHOENIX_APPROVAL_TOKEN:-}
+      PHOENIX_APPROVERS: ${PHOENIX_APPROVERS:-}
+      PHOENIX_DEPLOYMENTS_TOKEN: ${PHOENIX_DEPLOYMENTS_TOKEN:-}
+      PHOENIX_ACTUATOR_TOKEN: ${PHOENIX_ACTUATOR_TOKEN:-}
+    volumes:
+      - ${PHOENIX_CONFIG_FILE:-./phoenix.yaml}:/etc/phoenix/phoenix.yaml:ro
+    # Alertmanager and your deploy step are outside this stack, so the API is published, on
+    # the host's loopback unless PHOENIX_API_BIND says otherwise.
+    ports:
+      - "${PHOENIX_API_BIND:-127.0.0.1}:${PHOENIX_API_PORT:-5000}:8000"
+    networks: [phoenix-net, actuator-internal]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/dashboard-config', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # The same phoenix/graph/watcher.py the lab ran on the host, in its own container. It sees
+  # your compose directory (read-only) and your repo clones (writable: Tier 3 cuts a worktree
+  # in the clone, tests it and pushes a branch). It reads the Docker socket only through the
+  # proxy and changes things only through the actuator.
+  phoenix-watcher:
+    build:
+      context: .
+      dockerfile: phoenix/graph/Dockerfile
+    environment:
+      PHOENIX_CONFIG: /etc/phoenix/phoenix.yaml
+      DATABASE_URL: postgresql://phoenix_app:${PHOENIX_APP_PASSWORD}@postgres:5432/phoenix
+      DOCKER_PROXY_URL: http://docker-socket-proxy:2375
+      LLM_BASE_URL: ${LLM_BASE_URL:?set LLM_BASE_URL in .env}
+      LLM_API_KEY: ${LLM_API_KEY:?set LLM_API_KEY in .env}
+      LLM_MODEL: ${LLM_MODEL:?set LLM_MODEL in .env}
+      PHOENIX_ACTUATOR_TOKEN: ${PHOENIX_ACTUATOR_TOKEN:-}
+      PHOENIX_EXECUTION_POLICY: ${PHOENIX_EXECUTION_POLICY:-guarded}
+      # The GitHub CLI reads this to open the Tier 3 pull request. Empty: no pull request.
+      GH_TOKEN: ${GH_TOKEN:-}
+    volumes:
+      - ${PHOENIX_CONFIG_FILE:-./phoenix.yaml}:/etc/phoenix/phoenix.yaml:ro
+      - ${COMPOSE_DIR:?set COMPOSE_DIR to your compose directory}:/compose:ro
+      - ${REPOS_DIR:?set REPOS_DIR to the folder holding your repo clones}:/repos
+    networks: [phoenix-net, actuator-internal]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      docker-socket-proxy:
+        condition: service_healthy
+      actuator:
+        condition: service_healthy
+    # The watcher has no port. It is healthy when it can reach the database it polls.
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os, psycopg; psycopg.connect(os.environ['DATABASE_URL'], connect_timeout=3).close()"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    restart: unless-stopped
+
+  # Posts held approvals to Slack and takes the Approve and Deny clicks. Opt-in: it only
+  # starts with --profile slack. Socket Mode is outbound only, so it publishes no port. Its
+  # database role can touch one table (see phoenix/db/init/010_create_slack_bridge_role.sh).
+  slack-bridge:
+    build:
+      context: ./phoenix
+      dockerfile: slack/Dockerfile
+    profiles: ["slack"]
+    # A bad setting makes it exit at once with a clear message. A few retries cover a
+    # database that is still starting, and no more, so a typo does not loop forever.
+    restart: on-failure:5
+    environment:
+      SLACK_APP_TOKEN: ${SLACK_APP_TOKEN:-}
+      SLACK_BOT_TOKEN: ${SLACK_BOT_TOKEN:-}
+      PHOENIX_SLACK_CHANNEL: ${PHOENIX_SLACK_CHANNEL:-}
+      PHOENIX_SLACK_APPROVERS: ${PHOENIX_SLACK_APPROVERS:-}
+      PHOENIX_APPROVAL_TOKEN: ${PHOENIX_APPROVAL_TOKEN:-}
+      PHOENIX_DASHBOARD_URL: ${PHOENIX_DASHBOARD_URL:-}
+      PHOENIX_SLACK_POLL_SECONDS: ${PHOENIX_SLACK_POLL_SECONDS:-5}
+      PHOENIX_API_URL: http://phoenix-api:8000
+      # The password is not in the URL: a password with a character such as @ or / would
+      # break it. libpq reads PGPASSWORD when the URL has none.
+      DATABASE_URL: postgresql://slack_bridge@postgres:5432/phoenix
+      PGPASSWORD: ${SLACK_BRIDGE_PASSWORD:-}
+    networks: [phoenix-net]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      phoenix-api:
+        condition: service_healthy
+
+networks:
+  phoenix-net:
+    driver: bridge
+
+volumes:
+  postgres-data:
