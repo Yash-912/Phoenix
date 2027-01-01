@@ -27,6 +27,8 @@ LOCAL_DEFAULT = re.compile(r"localhost|127\.0\.0\.1|0\.0\.0\.0")
 STRICT = (
     "graph/llm_client.py",
     "graph/remediation_policy.py",
+    "graph/rollback_target.py",
+    "graph/deployment_rollback.py",
     "graph/verification.py",
     "graph/nodes.py",
     "graph/graph.py",
@@ -51,7 +53,6 @@ NO_LOCAL_DEFAULTS = ("graph/verification.py", "tools/health_tool.py", "graph/rem
 
 # Module -> (what it still holds, the ticket that removes it). Nothing else is exempt.
 DEFERRED = {
-    "graph/rollback_target.py": ("the known-good version v17", "ticket 16: targets come from markers"),
     "graph/config_rollback_target.py": ("the known-good value table for auth-service", "ticket 17: targets come from snapshots"),
     "graph/scoring.py": ("v17 and v18 as deploy keywords", "ticket 22: contract, with the scoring decision"),
     "tools/remediation_tool.py": ("the restart, rollback and config allowlists", "tickets 13 and 22: the actuator replaces them"),

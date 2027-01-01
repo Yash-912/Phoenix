@@ -30,7 +30,7 @@ from phoenix.graph.state import AgentState
 SERVICE = tg.SERVICE
 APPROVER = "yash@example.com"
 NOW = datetime(2026, 10, 17, 12, 0, tzinfo=timezone.utc)
-DEPLOY_ARGS = ("v17", "2026-10-02T08:00:00+00:00")
+DEPLOY_ARGS = ("1", "2")  # the good marker to restore, the suspect marker rolled back from
 
 
 class FakeApprovalStore:
@@ -238,7 +238,7 @@ def test_an_approval_for_a_different_target_does_not_cover_the_live_plan(monkeyp
     _audit(monkeypatch)
     app, config, _, rolled_back = _deploy_app(monkeypatch, "guarded")
 
-    store.rows[1]["args"] = ["v16", DEPLOY_ARGS[1]]
+    store.rows[1]["args"] = ["9", DEPLOY_ARGS[1]]
     store.decide(1, "approved", APPROVER)
     final = _resume(app, config, 1)
 

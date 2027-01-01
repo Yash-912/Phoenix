@@ -1,0 +1,11 @@
+-- Rollback markers: Phoenix records its own marker for every deployment rollback.
+--
+-- rolled_back_from_id is the marker a rollback undid. It is NULL for every marker a
+-- deploy step records, and set only on the marker Phoenix writes after a rollback. It
+-- lets target selection recognise Phoenix's own rollback (and refuse to roll it back
+-- again) and exclude the marker that was rolled back from, whatever its state says.
+--
+-- No grant is added. Phoenix inserts the rollback marker through the table-level INSERT
+-- that 012 granted, and the UPDATE grant stays on (state, soak_result) only, which is
+-- what lets a marker rolled back from become bad.
+ALTER TABLE markers ADD COLUMN rolled_back_from_id BIGINT REFERENCES markers(id);

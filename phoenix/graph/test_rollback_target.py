@@ -1,137 +1,205 @@
-"""Choosing the rollback target, and refusing when there is nothing safe."""
+"""Choosing the deployment rollback target from markers, and refusing when nothing is safe.
 
-from datetime import datetime, timedelta, timezone
+The store is a fake. Every uncertain input (no history, an unreadable history, an
+unreadable running image, an image that is not the newest marker's) is a refusal with
+a code and a reason, never a target.
+"""
+
+import inspect
 
 import pytest
 
-from phoenix.graph import rollback_target
-from phoenix.graph.rollback_target import resolve_rollback_target
+from phoenix.graph import marker_store, rollback_target
+from phoenix.graph.rollback_target import RollbackRefusal, RollbackTarget, resolve_rollback_target
 
-SERVICE = "checkout-service"
+SERVICE = "orders"
 
 
-def _marker(version: str, *, regression: bool = False, minutes_ago: int = 0) -> dict:
-    when = datetime.now(timezone.utc) - timedelta(minutes=minutes_ago)
+def _marker(marker_id: int, image: str, state: str = "unverified", rolled_back_from=None) -> dict:
     return {
+        "id": marker_id,
         "service": SERVICE,
-        "timestamp": when.isoformat(),
-        "image_tag": version,
-        "config": {"regression": regression},
-        "deployed_by": "test",
+        "timestamp": f"2026-12-31T10:{marker_id:02d}:00+00:00",
+        "image_tag": image,
+        "git_commit": "abc",
+        "config": {},
+        "state": state,
+        "previous_marker": marker_id - 1 if marker_id > 1 else None,
+        "rolled_back_from": rolled_back_from,
     }
 
 
-def _history(markers: list[dict], monkeypatch) -> None:
-    monkeypatch.setattr(
-        rollback_target,
-        "get_recent_deployments",
-        lambda service, limit=10: {"status": "ok", "service": service, "deployments": markers},
-    )
+def _history(monkeypatch, markers):
+    """Markers oldest first here for readability; the store returns them newest first."""
+    monkeypatch.setattr(marker_store, "recent_markers", lambda service, limit=10: list(reversed(markers)))
 
 
-def test_the_target_is_the_newest_known_good_artifact_not_the_previous_one(monkeypatch):
-    """Rolling back to whatever ran last is how the release before the bad one
-    gets restored, which in a real incident is often the broken one."""
-    _history([_marker("v18", regression=True), _marker("v17"), _marker("v16", minutes_ago=5)], monkeypatch)
+def test_the_target_is_the_newest_good_marker_older_than_the_suspect_one(monkeypatch):
+    _history(monkeypatch, [
+        _marker(1, "shop/orders:v1", "good"),
+        _marker(2, "shop/orders:v2", "good"),
+        _marker(3, "shop/orders:v3", "unverified"),
+    ])
 
-    target = resolve_rollback_target(SERVICE, running_version="v18")
+    target = resolve_rollback_target(SERVICE, "shop/orders:v3")
 
-    assert target.version == "v17"
-    assert target.from_version == "v18"
-
-
-def test_the_marker_being_reverted_is_recorded_as_provenance(monkeypatch):
-    """The new marker needs to name what it undid, so the chain reads from
-    either end rather than only forwards."""
-    bad = _marker("v18", regression=True)
-    _history([bad, _marker("v17")], monkeypatch)
-
-    target = resolve_rollback_target(SERVICE, running_version="v18")
-
-    assert target.from_marker == bad["timestamp"]
+    assert isinstance(target, RollbackTarget)
+    assert (target.marker_id, target.image) == (2, "shop/orders:v2")
+    assert (target.from_marker_id, target.from_image) == (3, "shop/orders:v3")
 
 
-def test_a_service_already_running_the_good_artifact_is_not_rolled_back_again(monkeypatch):
-    """Scoring keys on the version appearing in labels and logs, so right after a
-    successful rollback the stale v18 evidence still scores 0.95. Without this the
-    graph would roll back a healed service a second time."""
-    _history([_marker("v18", regression=True), _marker("v17")], monkeypatch)
+def test_unverified_and_bad_markers_are_skipped(monkeypatch):
+    _history(monkeypatch, [
+        _marker(1, "shop/orders:v1", "good"),
+        _marker(2, "shop/orders:v2", "bad"),
+        _marker(3, "shop/orders:v3", "unverified"),
+        _marker(4, "shop/orders:v4", "good"),
+    ])
 
-    assert resolve_rollback_target(SERVICE, running_version="v17") is None
+    target = resolve_rollback_target(SERVICE, "shop/orders:v4")
 
-
-def test_a_history_with_nothing_known_good_yields_no_target(monkeypatch):
-    _history([_marker("v18", regression=True)], monkeypatch)
-
-    assert resolve_rollback_target(SERVICE, running_version="v18") is None
+    assert target.marker_id == 1  # 2 is bad, 3 is unverified
 
 
-def test_a_version_named_as_good_but_marked_a_regression_is_not_a_target(monkeypatch):
-    """The regression flag is the more specific fact. A version name is not
-    evidence that a release was healthy, so a marker claiming v17 while also
-    recording that it carries the regression is refused."""
-    _history([_marker("v18", regression=True), _marker("v17", regression=True)], monkeypatch)
+def test_the_suspect_marker_is_never_its_own_target_even_when_it_is_good(monkeypatch):
+    _history(monkeypatch, [_marker(1, "shop/orders:v1", "good"), _marker(2, "shop/orders:v2", "good")])
 
-    assert resolve_rollback_target(SERVICE, running_version="v18") is None
+    target = resolve_rollback_target(SERVICE, "shop/orders:v2")
 
-
-def test_the_regression_flag_is_what_excludes_a_version_the_allowlist_admits(monkeypatch):
-    """Pins the difference between the two allowlists: v17 is an artifact the
-    tool may deploy, but this marker says this particular deployment carried the
-    regression, so it is not a restore candidate."""
-    from phoenix.tools import remediation_tool
-
-    _history([_marker("v18", regression=True), _marker("v17", regression=True)], monkeypatch)
-
-    assert "v17" in remediation_tool.ALLOWED_ROLLBACK_VERSIONS
-    assert resolve_rollback_target(SERVICE, running_version="v18") is None
+    assert target.marker_id == 1
 
 
-def test_no_history_at_all_yields_no_target(monkeypatch):
-    _history([], monkeypatch)
+def test_the_only_marker_has_nothing_older_so_there_is_no_target(monkeypatch):
+    _history(monkeypatch, [_marker(1, "shop/orders:v1", "good")])
 
-    assert resolve_rollback_target(SERVICE, running_version="v18") is None
+    refusal = resolve_rollback_target(SERVICE, "shop/orders:v1")
 
-
-def test_an_unknown_running_version_still_resolves(monkeypatch):
-    """No label means we cannot prove the service is already healed, so the
-    refusal must not depend on knowing it."""
-    _history([_marker("v18", regression=True), _marker("v17")], monkeypatch)
-
-    assert resolve_rollback_target(SERVICE, running_version=None).version == "v17"
+    assert isinstance(refusal, RollbackRefusal)
+    assert refusal.code == "no_target"
 
 
-def test_a_version_outside_the_allowlist_is_never_a_target(monkeypatch):
-    _history([_marker("latest"), _marker("v17")], monkeypatch)
+def test_no_good_older_marker_is_a_refusal_not_a_guess(monkeypatch):
+    _history(monkeypatch, [_marker(1, "shop/orders:v1", "unverified"), _marker(2, "shop/orders:v2", "bad"),
+                           _marker(3, "shop/orders:v3", "unverified")])
 
-    assert resolve_rollback_target(SERVICE, running_version="v18").version == "v17"
+    refusal = resolve_rollback_target(SERVICE, "shop/orders:v3")
 
-
-def test_everything_policy_can_resolve_the_tool_will_also_accept():
-    """The two allowlists answer different questions and are deliberately not
-    equal: the tool's is "artifacts that may be deployed at all" (v17 and v18),
-    while the resolver's is "artifacts known to be healthy" (v17 only). What must
-    hold is that the narrower is a subset of the wider, or policy would resolve a
-    target the tool then refuses -- a rollback that fails at the last step for a
-    reason no reader of the trail could see.
-    """
-    from phoenix.tools import remediation_tool
-
-    assert rollback_target.KNOWN_GOOD_VERSIONS <= remediation_tool.ALLOWED_ROLLBACK_VERSIONS
-    assert "v18" in remediation_tool.ALLOWED_ROLLBACK_VERSIONS
-    assert "v18" not in rollback_target.KNOWN_GOOD_VERSIONS
+    assert isinstance(refusal, RollbackRefusal)
+    assert refusal.code == "no_target"
 
 
-def test_a_version_string_cannot_carry_a_shell_metacharacter_into_the_allowlist():
-    """Not a security claim about the subprocess -- argv is fixed and shell=False
-    elsewhere. This pins that the membership test is an exact match, so a value
-    that merely contains a valid version is still refused."""
-    for hostile in ("v17; rm -rf /", " v17", "v17 ", "v17&&whoami", "$v17"):
-        assert hostile not in rollback_target.KNOWN_GOOD_VERSIONS, hostile
+def test_a_marker_rolled_back_from_is_never_selected_even_if_it_still_reads_good(monkeypatch):
+    """A rollback marker names the marker it undid. That one is excluded whatever its state says."""
+    _history(monkeypatch, [
+        _marker(1, "shop/orders:v1", "good"),
+        _marker(2, "shop/orders:v2", "good"),  # rolled back from earlier, state write lost
+        _marker(3, "shop/orders:v1", "good", rolled_back_from=2),  # rollback marker, newest good
+        _marker(4, "shop/orders:v4", "unverified"),
+    ])
+
+    target = resolve_rollback_target(SERVICE, "shop/orders:v4")
+
+    assert target.marker_id == 3
 
 
-@pytest.mark.parametrize("version", sorted({"v17"}))
-def test_the_resolver_returns_the_version_the_tool_would_accept(version, monkeypatch):
-    _history([_marker("v18", regression=True), _marker(version)], monkeypatch)
+def test_a_bad_marker_is_not_selected_even_when_it_is_the_newest_good_looking_one(monkeypatch):
+    _history(monkeypatch, [
+        _marker(1, "shop/orders:v1", "good"),
+        _marker(2, "shop/orders:v2", "bad"),
+        _marker(3, "shop/orders:v3", "unverified"),
+    ])
 
-    assert resolve_rollback_target(SERVICE, running_version="v18").version == version
+    assert resolve_rollback_target(SERVICE, "shop/orders:v3").marker_id == 1
+
+
+def test_an_empty_history_is_a_refusal(monkeypatch):
+    _history(monkeypatch, [])
+
+    refusal = resolve_rollback_target(SERVICE, "shop/orders:v3")
+
+    assert refusal.code == "no_markers"
+
+
+def test_an_unreadable_history_is_a_refusal_never_an_empty_one(monkeypatch):
+    def boom(service, limit=10):
+        raise marker_store.MarkerStoreError("the database is not available")
+
+    monkeypatch.setattr(marker_store, "recent_markers", boom)
+
+    refusal = resolve_rollback_target(SERVICE, "shop/orders:v3")
+
+    assert isinstance(refusal, RollbackRefusal)
+    assert refusal.code == "history_unreadable"
+    assert "database is not available" in refusal.reason
+
+
+@pytest.mark.parametrize("running", [None, "", "   ", 42])
+def test_an_unreadable_running_image_is_a_refusal(monkeypatch, running):
+    _history(monkeypatch, [_marker(1, "shop/orders:v1", "good"), _marker(2, "shop/orders:v2")])
+
+    refusal = resolve_rollback_target(SERVICE, running)
+
+    assert refusal.code == "running_image_unreadable"
+
+
+def test_a_running_image_that_differs_from_the_newest_marker_is_refused_with_both_images(monkeypatch):
+    _history(monkeypatch, [_marker(1, "shop/orders:v1", "good"), _marker(2, "shop/orders:v2")])
+
+    refusal = resolve_rollback_target(SERVICE, "shop/orders:hotfix")
+
+    assert refusal.code == "running_image_differs_from_newest"
+    assert "shop/orders:hotfix" in refusal.reason and "shop/orders:v2" in refusal.reason
+
+
+def test_the_retained_tag_of_the_newest_marker_counts_as_its_image(monkeypatch):
+    _history(monkeypatch, [_marker(1, "shop/orders:v1", "good"), _marker(2, "shop/orders:v2")])
+
+    target = resolve_rollback_target(SERVICE, "phoenix-keep/orders:2")
+
+    assert target.marker_id == 1
+
+
+def test_the_retained_tag_of_a_different_marker_does_not_count(monkeypatch):
+    _history(monkeypatch, [_marker(1, "shop/orders:v1", "good"), _marker(2, "shop/orders:v2")])
+
+    refusal = resolve_rollback_target(SERVICE, "phoenix-keep/orders:1")
+
+    assert refusal.code == "running_image_differs_from_newest"
+
+
+def test_a_newest_marker_that_is_phoenixs_own_rollback_is_not_rolled_back_again(monkeypatch):
+    """Stale evidence of the bad release still scores after a rollback. Without this the graph
+    would roll back a healed service a second time."""
+    _history(monkeypatch, [
+        _marker(1, "shop/orders:v1", "good"),
+        _marker(2, "shop/orders:v2", "bad"),
+        _marker(3, "shop/orders:v1", "unverified", rolled_back_from=2),
+    ])
+
+    refusal = resolve_rollback_target(SERVICE, "shop/orders:v1")
+
+    assert refusal.code == "already_rolled_back"
+
+
+def test_a_target_running_the_same_image_as_the_suspect_changes_nothing_so_is_refused(monkeypatch):
+    _history(monkeypatch, [_marker(1, "shop/orders:v2", "good"), _marker(2, "shop/orders:v2")])
+
+    refusal = resolve_rollback_target(SERVICE, "shop/orders:v2")
+
+    assert refusal.code == "target_is_the_running_image"
+
+
+def test_the_resolver_takes_no_version_or_marker_from_its_caller():
+    assert list(inspect.signature(resolve_rollback_target).parameters) == ["service_name", "running_image", "limit"]
+
+
+def test_a_malformed_marker_row_is_a_refusal(monkeypatch):
+    monkeypatch.setattr(marker_store, "recent_markers", lambda service, limit=10: [{"id": "x"}])
+
+    refusal = resolve_rollback_target(SERVICE, "shop/orders:v2")
+
+    assert isinstance(refusal, RollbackRefusal)
+
+
+def test_no_hardcoded_version_remains_in_the_module():
+    assert not hasattr(rollback_target, "KNOWN_GOOD_VERSIONS")
