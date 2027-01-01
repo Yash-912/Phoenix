@@ -128,9 +128,10 @@ def test_a_restart_before_the_actuator_is_configured_is_refused():
     assert result["status"] == "error" and "not configured" in result["error"]
 
 
-def test_a_restart_with_a_valid_but_unimplemented_driver_is_refused_and_audited(tmp_path):
+def test_a_restart_with_a_valid_but_unimplemented_driver_is_refused_and_audited(tmp_path, monkeypatch):
     audit = FakeAudit()
-    # the real driver table; builtin is real now (ticket 14), so the webhook stub stands in
+    # both real drivers exist now (tickets 14 and 15), so a table entry that is still a stub stands in
+    monkeypatch.setitem(actuator_module.DRIVER_FACTORIES, "webhook", actuator_module._unimplemented("webhook"))
     actuator_module.configure(webhook_settings(tmp_path), audit=audit)
 
     result = dispatch.dispatch("restart_service", "orders", incident_id=3)

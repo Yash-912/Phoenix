@@ -394,10 +394,18 @@ def test_an_unknown_driver_is_refused_at_startup(tmp_path):
         build_actuator(s, FakeAudit())
 
 
+def test_both_real_drivers_are_registered_and_neither_is_a_stub(tmp_path):
+    assert set(actuator_module.DRIVER_FACTORIES) == {"builtin", "webhook"}
+    webhook = actuator_module.DRIVER_FACTORIES["webhook"](webhook_settings(tmp_path).actuator)
+    assert type(webhook).__name__ == "WebhookDriver"
+    assert actuator_module.DRIVER_FACTORIES["builtin"] is actuator_module.build_builtin_driver
+
+
 def test_a_valid_but_unimplemented_driver_fails_closed_and_escalates(tmp_path):
     audit = FakeAudit()
-    # real factory table; the builtin driver is real now (ticket 14), so the webhook stub stands in
-    act = build_actuator(webhook_settings(tmp_path), audit)
+    # both real drivers exist now (tickets 14 and 15), so a table entry that is still a stub stands in
+    act = build_actuator(webhook_settings(tmp_path), audit,
+                         factories={"webhook": actuator_module._unimplemented("webhook")})
 
     outcome = act.restart(1, "orders")
 
