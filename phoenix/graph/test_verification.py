@@ -522,10 +522,11 @@ def test_a_container_that_is_not_running_does_not_verify(monkeypatch):
 
 
 def _deploy_container(version: str | None = "v17", digest: str = "sha256:abc") -> dict:
-    labels = {"app.version": version} if version else {}
+    """A container whose creating image reference is `version` (Config.Image), the identity the check reads."""
+    config = {"Image": version} if version else {}
     return {
         "Image": digest,
-        "Config": {"Labels": labels},
+        "Config": config,
         "State": {"Status": "running"},
     }
 
@@ -574,14 +575,14 @@ def test_the_right_artifact_that_still_rejects_traffic_does_not_verify(monkeypat
     assert "still rejects" in detail["reason"]
 
 
-def test_a_container_with_no_version_label_is_unreadable_rather_than_a_pass(monkeypatch):
+def test_a_container_with_no_image_reference_is_unreadable_rather_than_a_pass(monkeypatch):
     """No identity means no basis for calling it recovered."""
     _deploy_probes(monkeypatch, version=None)
 
     outcome, detail = verification.run_check("deploy", SERVICE, {}, ACTION_AT, "v17")
 
     assert outcome == "inconclusive"
-    assert "app.version" in detail["reason"]
+    assert "image" in detail["reason"]
 
 
 def test_a_deploy_check_with_no_recorded_target_cannot_verify(monkeypatch):
