@@ -118,3 +118,44 @@ def soak_record_unverified(marker_id: int, result: str) -> bool:
     if result not in SOAK_UNVERIFIED_RESULTS:
         raise ValueError(f"not a soak result that leaves a marker unverified: {result!r}")
     return _conditional_update(RECORD_UNVERIFIED, {"id": marker_id, "result": result}, f"the soak result of marker {marker_id}")
+
+
+# --- the baseline ------------------------------------------------------------------
+#
+# The one INSERT that names a state. `phoenix baseline` calls it after the user has
+# confirmed the image the container is running; nothing else records a marker as good
+# by insertion (the API's INSERT leaves the state to the table default).
+
+LOCK_SERVICE_MARKERS = "SELECT pg_advisory_xact_lock(hashtext(%(lock_key)s));"
+
+INSERT_BASELINE_MARKER = """
+INSERT INTO markers (service, image, git_ref, config, state, replaces_id)
+VALUES (
+    %(service)s, %(image)s, NULL, %(config)s, 'good',
+    (SELECT id FROM markers WHERE service = %(service)s ORDER BY recorded_at DESC, id DESC LIMIT 1)
+)
+RETURNING id, service, state, recorded_at, replaces_id
+"""
+
+
+def record_baseline_marker(service: str, image: str, config: dict | None = None) -> dict:
+    """Insert one marker already marked good, for a baseline the user confirmed.
+
+    Raises MarkerStoreError when there is no database or the write fails, so nothing is
+    ever reported as recorded that was not.
+    """
+    from psycopg.types.json import Jsonb
+
+    pool = _pool_or_raise("the baseline was not recorded")
+    try:
+        with pool.connection() as conn:
+            conn.execute(LOCK_SERVICE_MARKERS, {"lock_key": f"markers:{service}"})
+            row = conn.execute(INSERT_BASELINE_MARKER, {
+                "service": service, "image": image, "config": Jsonb(config or {}),
+            }).fetchone()
+            conn.commit()
+    except Exception as exc:  # noqa: BLE001
+        raise MarkerStoreError(f"the baseline was not recorded: {type(exc).__name__}") from exc
+    marker_id, row_service, state, recorded_at, replaces_id = row
+    return {"id": marker_id, "service": row_service, "state": state,
+            "recorded_at": recorded_at, "replaces_id": replaces_id}
