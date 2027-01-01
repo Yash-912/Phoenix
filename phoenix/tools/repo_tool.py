@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import difflib
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path, PureWindowsPath
 from typing import Mapping
 
@@ -83,6 +83,13 @@ class RepoScope:
 
     root: Path
     source_dir: str
+    # What Tier 3 needs beyond where the code is, all from the service's repo block. A scope built
+    # by hand (the read tools' tests) has no commands, and the write and test tools refuse one.
+    base_branch: str = "main"
+    # The commands are settings, not identity: two scopes on the same clone and folder are equal.
+    install_command: str | None = field(default=None, compare=False)
+    test_command: str | None = field(default=None, compare=False)
+    lint_command: str | None = field(default=None, compare=False)
 
     def __post_init__(self):
         try:
@@ -125,7 +132,11 @@ def scope_for_service(service_name: str, env: Mapping[str, str] = os.environ) ->
             if service.repo is None:
                 return None
             try:
-                return RepoScope(Path(service.repo.path), service.repo.source_dir)
+                repo = service.repo
+                return RepoScope(
+                    Path(repo.path), repo.source_dir, repo.base_branch,
+                    repo.install_command, repo.test_command, repo.lint_command,
+                )
             except ValueError:
                 return None
     return None
