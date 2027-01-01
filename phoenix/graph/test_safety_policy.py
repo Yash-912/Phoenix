@@ -72,7 +72,7 @@ def test_restart_is_tier_1_and_the_rollbacks_are_tier_2():
 def test_an_action_the_table_does_not_place_is_held_as_tier_2():
     """Unknown means the stricter tier, so a new action added without a policy
     entry waits for a person rather than running in the open."""
-    assert safety_policy.action_tier("pause_worker") == 2
+    assert safety_policy.action_tier("some_new_action") == 2
 
 
 def test_lab_mode_waits_for_nothing_at_any_tier():

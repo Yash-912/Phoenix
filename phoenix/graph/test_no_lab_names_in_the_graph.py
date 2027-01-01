@@ -56,7 +56,6 @@ NO_LOCAL_DEFAULTS = ("graph/verification.py", "tools/health_tool.py", "graph/rem
 # Module -> (what it still holds, the ticket that removes it). Nothing else is exempt.
 DEFERRED = {
     "graph/scoring.py": ("v17 and v18 as deploy keywords", "ticket 22: contract, with the scoring decision"),
-    "tools/remediation_tool.py": ("the Tier 1 container allowlist", "ticket 22: the constants go"),
 }
 
 

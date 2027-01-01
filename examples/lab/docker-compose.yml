@@ -8,10 +8,10 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock:ro
       # The allowlist lives in this template rather than in environment flags.
       # The image's own template refuses every non-GET unless POST=1 before it
-      # reaches the ALLOW_RESTARTS / ALLOW_PAUSE / ALLOW_UNPAUSE rules, and
-      # POST=1 would open /containers/create and /containers/{id}/exec, which
-      # with the socket mounted is host-root equivalent. The template allows GET
-      # on /containers/{name}/json and POST on restart, pause and unpause only.
+      # reaches the per-verb ALLOW_* rules, and POST=1 would open
+      # /containers/create and /containers/{id}/exec, which with the socket
+      # mounted is host-root equivalent. The template is read-only: GET on
+      # /containers/{name}/json, _ping and version, and nothing else.
       - ../../infra/docker-socket-proxy/haproxy.cfg.template:/usr/local/etc/haproxy/haproxy.cfg.template:ro
     ports:
       - "127.0.0.1:2375:2375"
