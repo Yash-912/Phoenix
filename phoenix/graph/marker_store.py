@@ -262,3 +262,30 @@ def record_baseline_marker(service: str, image: str, config: dict | None = None)
     marker_id, row_service, state, recorded_at, replaces_id = row
     return {"id": marker_id, "service": row_service, "state": state,
             "recorded_at": recorded_at, "replaces_id": replaces_id}
+
+
+GET_MARKER = """
+SELECT id, service, image, state FROM markers WHERE id = %(id)s AND service = %(service)s
+"""
+
+
+def get_marker(service: str, marker_id) -> dict | None:
+    """One marker's id, service, image and state, or None when that service has no such marker.
+
+    The lookup is scoped to the service, so another service's marker is never returned. An
+    id that is not a plain number cannot match and is not queried. Raises MarkerStoreError
+    when the database cannot be read: a failed read is never reported as 'no such marker'.
+    """
+    text = str(marker_id) if marker_id is not None else ""
+    if not text.isascii() or not text.isdigit():
+        return None
+    pool = _pool_or_raise("the marker cannot be read")
+    try:
+        with pool.connection() as conn:
+            row = conn.execute(GET_MARKER, {"id": int(text), "service": service}).fetchone()
+    except Exception as exc:  # noqa: BLE001
+        raise MarkerStoreError(f"could not read the marker: {type(exc).__name__}") from exc
+    if row is None:
+        return None
+    found_id, found_service, image, state = row
+    return {"id": found_id, "service": found_service, "image": image, "state": state}

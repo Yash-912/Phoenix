@@ -304,3 +304,69 @@ def test_the_scan_catches_a_writer_that_is_not_on_the_list(tmp_path):
 
     assert _marker_writers(tmp_path) == {("sneaky.py", "STEAL"), ("inline.py", None)}
 
+
+# --- one marker by id (the webhook driver resolves its image here) ---------------------
+
+
+class _OneRow:
+    def __init__(self, row):
+        self._row = row
+
+    def fetchone(self):
+        return self._row
+
+
+def _one_marker_pool(row, error=None):
+    pool = _Pool(error=error)
+
+    class _Conn:
+        def __enter__(self):
+            if pool.error:
+                raise pool.error
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def execute(self, sql, params=None):
+            pool.executed.append((" ".join(sql.split()), params))
+            return _OneRow(row)
+
+    pool.connection = lambda: _Conn()
+    return pool
+
+
+def test_get_marker_returns_the_image_and_state_scoped_to_the_service(monkeypatch):
+    pool = _one_marker_pool((42, "orders", "registry/orders:1.2", "good"))
+    monkeypatch.setattr(persist, "_get_pool", lambda: pool)
+
+    marker = marker_store.get_marker("orders", "42")
+
+    assert marker == {"id": 42, "service": "orders", "image": "registry/orders:1.2", "state": "good"}
+    assert pool.executed[0][1] == {"id": 42, "service": "orders"}
+
+
+def test_get_marker_is_none_when_there_is_no_such_marker_for_that_service(monkeypatch):
+    monkeypatch.setattr(persist, "_get_pool", lambda: _one_marker_pool(None))
+
+    assert marker_store.get_marker("orders", "42") is None
+
+
+@pytest.mark.parametrize("marker_id", ["", "abc", "4 2", "-1", "1.5", None])
+def test_get_marker_does_not_query_for_an_id_that_is_not_a_number(monkeypatch, marker_id):
+    pool = _one_marker_pool((1, "orders", "img", "good"))
+    monkeypatch.setattr(persist, "_get_pool", lambda: pool)
+
+    assert marker_store.get_marker("orders", marker_id) is None
+    assert pool.executed == []
+
+
+def test_get_marker_raises_when_the_database_is_missing_or_fails(monkeypatch):
+    monkeypatch.setattr(persist, "_get_pool", lambda: None)
+    with pytest.raises(marker_store.MarkerStoreError):
+        marker_store.get_marker("orders", "1")
+
+    monkeypatch.setattr(persist, "_get_pool", lambda: _one_marker_pool(None, error=OSError("down")))
+    with pytest.raises(marker_store.MarkerStoreError):
+        marker_store.get_marker("orders", "1")
+
