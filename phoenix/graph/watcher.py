@@ -38,12 +38,14 @@ Usage: python -m phoenix.graph.watcher
 from __future__ import annotations
 
 import os
+import sys
 import time
 from dataclasses import dataclass
 
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.types import Command
 
+from phoenix import actuator
 from phoenix.config import load_or_exit
 from phoenix.graph import approvals, safety_policy, soak
 from phoenix.graph.graph import build_graph
@@ -318,9 +320,36 @@ def run_forever() -> None:
         time.sleep(POLL_INTERVAL_SECONDS)
 
 
+def _recover_actions() -> None:
+    """Settle actuator actions a crash left started but unfinished. Never re-runs one.
+
+    Each is checked against the real state and recorded as verified or escalated. A
+    failure here (the trail unreadable, say) is reported and does not stop the
+    watcher: nothing is run again either way, so the cost is a missed check, not a
+    second action.
+    """
+    try:
+        recovered = actuator.active().recover()
+    except Exception as exc:  # noqa: BLE001
+        print(f"[watcher] could not check for unfinished actuator actions: {type(exc).__name__}: {exc}")
+        return
+    for item in recovered:
+        print(
+            f"[watcher] unfinished {item.operation} of {item.service} (incident {item.incident_id}) "
+            f"{item.outcome}: {item.reason}"
+        )
+
+
 def main() -> None:
     """Process entry point: read phoenix.yaml (a bad file exits non-zero), then poll."""
-    observer_config.configure(load_or_exit())
+    settings = load_or_exit()
+    observer_config.configure(settings)
+    try:
+        actuator.configure(settings)
+    except actuator.UnknownDriverError as exc:
+        print(f"phoenix cannot start: {exc}", file=sys.stderr)
+        raise SystemExit(2) from exc
+    _recover_actions()
     try:
         run_forever()
     finally:

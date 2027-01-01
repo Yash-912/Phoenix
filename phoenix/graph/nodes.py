@@ -116,7 +116,7 @@ def _evidence_words(evidence: list[dict]) -> set[str]:
 
     The summary is excluded outright. It is "tool(arguments)", and the arguments
     repeat verbatim every iteration -- inspect_health is called with
-    {'service_name': 'checkout-service'} on nearly every one of them -- so a
+    {'service_name': '<service>'} on nearly every one of them -- so a
     request naming "service name" would retire against the call rather than the
     result. What was asked is not what was learned; only raw_data counts.
     """
@@ -906,7 +906,7 @@ def remediator_node(state: AgentState) -> Command:
         f"{plan.action} on {plan.container} started",
     )
     try:
-        result = dispatch(plan.action, plan.container, plan.args)
+        result = dispatch(plan.action, plan.container, plan.args, incident_id=state.incident_id)
     except Exception as exc:
         record_audit(
             state.incident_id, "remediator", "action_finished",
@@ -1059,7 +1059,7 @@ def verifier_node(state: AgentState) -> Command:
         if is_tier3_eligible(category):
             # Scenario 3's exact shape: the restart genuinely mitigated the
             # symptom, but memory_leak's root cause is still an unbounded
-            # cache in worker-service's own code, which no restart touches.
+            # cache in the service's own code, which no restart touches.
             # tier1_mitigation preserves this pass as its own fact before
             # Tier 3 starts writing its own outcome onto the same state, so
             # the final record shows the mitigation AND the permanent fix,

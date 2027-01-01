@@ -1,35 +1,41 @@
 """inspect_health: container state + /health endpoint combined.
 
 Read-only. Used by Observer as the health signal.
+
+The /health URL is the one phoenix.yaml names for the service (health_url). A service
+with none has no app probe, which is reported as the error envelope, the same answer a
+probe that could not be reached gives, so nothing downstream reads it as healthy. No port
+or URL is guessed from the service name.
 """
 
 from __future__ import annotations
 
-import os
-
 import requests
 
+from phoenix.registry import UnknownServiceError
+from phoenix.tools import observer_config
 from phoenix.tools.docker_tool import get_container_state
 
-SERVICE_PORTS = {
-    "checkout-service": int(os.environ.get("CHECKOUT_PORT", "8001")),
-    "auth-service": int(os.environ.get("AUTH_PORT", "8002")),
-    "payment-service": int(os.environ.get("PAYMENT_PORT", "8003")),
-    "worker-service": int(os.environ.get("WORKER_PORT", "8004")),
-    "api-gateway": int(os.environ.get("GATEWAY_PORT", "8005")),
-}
+
+def _health_url(service_name: str) -> str | None:
+    """The configured health URL, or None when the service has none."""
+    try:
+        return observer_config.active().service(service_name).health_url
+    except (UnknownServiceError, observer_config.NotConfiguredError):
+        return None
 
 
 def inspect_health(service_name: str) -> dict:
     """Return container state + app /health JSON for a service."""
     container = get_container_state(service_name)  # resolved to the service's own container
-    port = SERVICE_PORTS.get(service_name)
-    app_health: dict = {}
-    if port is not None:
+    url = _health_url(service_name)
+    if url is None:
+        app_health = {"status": "error", "error": f"no health_url is configured for {service_name!r}"}
+    else:
         try:
-            r = requests.get(f"http://localhost:{port}/health", timeout=5)
+            r = requests.get(url, timeout=5)
             r.raise_for_status()
             app_health = r.json()
-        except requests.RequestException as exc:
+        except (requests.RequestException, ValueError) as exc:
             app_health = {"status": "error", "error": str(exc)}
     return {"container": container, "app": app_health}

@@ -23,7 +23,7 @@ on it: the fix is to stop guessing a Tier 1 action, not to try a useless one.
 PRD section 8 lists Scenario 1 as Tier 2 directly, with no Tier 1 step, so
 restarting here would be inventing a round trip the spec does not ask for. The
 proof that Tier 1 was insufficient comes from the evidence, not from performing
-it -- v18 is baked into the image, so a restart cannot clear it.
+it -- the bad release is baked into the image, so a restart cannot clear it.
 
 **Why config now routes too.** `config` maps to rollback_config on the same
 reasoning deploy maps to rollback_deployment: Scenario 4's root cause is a
@@ -49,6 +49,9 @@ from dataclasses import dataclass
 from phoenix.graph.config_rollback_target import resolve_config_rollback_target
 from phoenix.graph.rollback_target import resolve_rollback_target
 from phoenix.graph.state import AgentState
+from phoenix.graph.verification import config_health_field
+from phoenix.registry import UnknownServiceError
+from phoenix.tools import observer_config
 from phoenix.tools.docker_tool import get_container_state
 from phoenix.tools.health_tool import inspect_health
 
@@ -64,7 +67,7 @@ CATEGORY_ACTIONS: dict[str, tuple[str, ...]] = {
     # permanent fix is a separate decision made in nodes.py/graph.py after
     # this action verifies, not by this table.
     "memory_leak": ("restart_service",),
-    # slow_query has no Tier 1/2 action: restarting payment-service does not
+    # slow_query has no Tier 1/2 action: restarting the service does not
     # make an unindexed query fast again, and there is no config value or
     # deployment to roll back to. Mapping it to () is what makes it route
     # straight to Tier 3 rather than this module inventing an action to take.
@@ -90,23 +93,6 @@ def is_tier3_eligible(category: str | None) -> bool:
 # them separate from ALLOWED_DOCKER_ACTIONS is what stops "allowed" from
 # quietly meaning "safe to repeat".
 TIER_2_ACTIONS = {"rollback_deployment", "rollback_config"}
-
-# Which config key a rollback_config plan targets, by service. One key per
-# service today; the config dict markers already support more if a future
-# scenario needs it.
-CONFIG_KEYS_BY_SERVICE: dict[str, str] = {
-    "auth-service": "DB_POOL_SIZE",
-}
-
-# Where a config key's live value is reported, inside inspect_health's app
-# payload. A separate map from CONFIG_KEYS_BY_SERVICE on purpose: the key name
-# used across the policy/dispatch/tool boundary (DB_POOL_SIZE, matching the
-# compose env var) is not the field name the service's own /health JSON uses
-# (db_pool_size) -- conflating them would make a rename of either look like a
-# rename of both.
-CONFIG_HEALTH_FIELDS: dict[str, str] = {
-    "DB_POOL_SIZE": "db_pool_size",
-}
 
 NO_ACTION_REASON = (
     "a {category} root cause has no action in this phase; the correct action is "
@@ -217,7 +203,7 @@ def _resolve_tier_2_target(action: str, service_name: str):
             service_name, running_version=_read_running_version(service_name)
         )
     if action == "rollback_config":
-        key = CONFIG_KEYS_BY_SERVICE.get(service_name)
+        key = _config_key(service_name)
         if key is None:
             return None
         running_value = _read_running_config_value(service_name, key)
@@ -225,11 +211,24 @@ def _resolve_tier_2_target(action: str, service_name: str):
     return None
 
 
+def _config_key(service_name: str) -> str | None:
+    """The one config key phoenix.yaml lists for the service, or None.
+
+    None for a service that lists none or several, and for one that is not configured
+    or before the settings are loaded: a rollback needs to know which key it is about,
+    so without one the policy refuses rather than picks.
+    """
+    try:
+        return observer_config.active().config_key(service_name)
+    except (UnknownServiceError, observer_config.NotConfiguredError):
+        return None
+
+
 def _read_running_version(service_name: str) -> str | None:
     """The live app.version label, read from the container -- or None.
 
     Fetched rather than assumed so the already-rolled-back case is detected:
-    once v17 is serving, stale v18 evidence would otherwise justify a second
+    once the known-good version is serving, stale evidence of the bad one would otherwise justify a second
     rollback of a healthy service.
     """
     container = get_container_state(service_name)
@@ -246,9 +245,7 @@ def _read_running_config_value(service_name: str, key: str) -> str | None:
     already-healed case is detectable before a second rollback is planned
     against evidence that has not caught up yet.
     """
-    field = CONFIG_HEALTH_FIELDS.get(key)
-    if field is None:
-        return None
+    field = config_health_field(key)
     health = inspect_health(service_name)
     app = health.get("app") if isinstance(health, dict) else None
     if not isinstance(app, dict) or app.get("status") != "ok":

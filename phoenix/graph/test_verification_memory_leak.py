@@ -1,6 +1,14 @@
 """memory_leak is verified by the same working-set check as overload."""
 
+import pytest
+
 from phoenix.graph import verification
+from phoenix.tools.observer_fakes import observe
+
+
+@pytest.fixture(autouse=True)
+def _the_service_is_configured(monkeypatch, tmp_path):
+    observe(monkeypatch, tmp_path, [{"name": "worker-service"}])
 
 
 def test_memory_leak_reads_the_memory_signal(monkeypatch):

@@ -20,6 +20,8 @@ from openai import (
 from openai.types.chat import ChatCompletion
 from pydantic import ValidationError
 
+from phoenix.registry import UnknownServiceError
+from phoenix.tools import observer_config
 from phoenix.graph.schemas import CodeDefect, DiagnoserOutput, Hypothesis, PatchProposal, PatchTarget
 
 LLM_BASE_URL = os.environ["LLM_BASE_URL"]
@@ -260,7 +262,7 @@ TOOL_SCHEMAS = [
             "description": (
                 "Run a PromQL query against Prometheus for metrics evidence (CPU, memory, "
                 "latency, error rate, service up/down). Every target is scraped under the "
-                "label job=\"<service-name>\" (e.g. job=\"payment-service\"), never "
+                "label job=\"<job>\" (the prompt names the job of the service under investigation), never "
                 "service=\"...\" -- a query using the wrong label name returns an empty "
                 "result, not an error, so it looks like a clean read of 'nothing wrong' when "
                 "it actually measured nothing at all. Services export "
@@ -281,7 +283,7 @@ TOOL_SCHEMAS = [
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "promql": {"type": "string", "description": "A valid PromQL query string, labeled by job, e.g. up{job=\"payment-service\"}."},
+                    "promql": {"type": "string", "description": "A valid PromQL query string, labeled by job, e.g. up{job=\"<job>\"}."},
                 },
                 "required": ["promql"],
             },
@@ -299,7 +301,7 @@ TOOL_SCHEMAS = [
                         "type": "string",
                         "description": (
                             "A valid LogQL query string. Start with the plain selector, e.g. "
-                            "{container=\"checkout-service\"}, which returns the container's recent log lines; "
+                            "{container=\"<container>\"}, which returns the container's recent log lines; "
                             "read those before narrowing anything. To narrow, put a line filter after the "
                             "selector: |= \"text\" (contains), != \"text\" (does not contain), or "
                             "|~ \"a|b\" (regex -- use this for alternatives; there is no 'or' between "
@@ -321,7 +323,7 @@ TOOL_SCHEMAS = [
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "container_name": {"type": "string", "description": "The exact container name, e.g. checkout-service."},
+                    "container_name": {"type": "string", "description": "The exact container name of the service under investigation."},
                 },
                 "required": ["container_name"],
             },
@@ -335,7 +337,7 @@ TOOL_SCHEMAS = [
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "service_name": {"type": "string", "description": "Service name, e.g. checkout-service."},
+                    "service_name": {"type": "string", "description": "The service name under investigation."},
                 },
                 "required": ["service_name"],
             },
@@ -349,7 +351,7 @@ TOOL_SCHEMAS = [
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "service_name": {"type": "string", "description": "Service name, e.g. checkout-service."},
+                    "service_name": {"type": "string", "description": "The service name under investigation."},
                     "limit": {"type": "integer", "description": "Max markers, newest first. Defaults to 10."},
                 },
                 "required": ["service_name"],
@@ -357,6 +359,23 @@ TOOL_SCHEMAS = [
         },
     },
 ]
+
+
+def _observed_names(service_name: str) -> str:
+    """How phoenix.yaml names this service in Prometheus, Docker and Loki, as a sentence.
+
+    The model writes PromQL and LogQL itself, so it has to be told the names to use: the
+    service's Prometheus job, its container and its log selector. Empty before the
+    settings are loaded and for a service that is not configured, where nothing is claimed.
+    """
+    try:
+        resolved = observer_config.active().service(service_name)
+    except (UnknownServiceError, observer_config.NotConfiguredError):
+        return ""
+    return (
+        f" In Prometheus this service is job=\"{resolved.prometheus_job}\"; its container is "
+        f"\"{resolved.container}\"; its logs are selected in Loki with {resolved.log_selector}."
+    )
 
 
 @_outage_is_unavailable("decide_tool_calls")
@@ -433,7 +452,8 @@ def decide_tool_calls(
                 "role": "system",
                 "content": (
                     "You are the Observer in an incident response system investigating "
-                    f"service '{service_name}'. You may call any of the available tools "
+                    f"service '{service_name}'.{_observed_names(service_name)} "
+                    "You may call any of the available tools "
                     "to gather evidence. Call only the tools you genuinely need next — "
                     "do not call a tool whose evidence you already have unless you need "
                     "a fresher read. You cannot take any remediation action; you can only "
@@ -746,7 +766,7 @@ def decide_code_investigation_calls(
     TOOL_SCHEMAS_TIER3 and its calls are returned, never executed here. The
     runtime hypothesis is handed in as context the model investigates from,
     never as an instruction naming a file -- this function does not know
-    whether the investigation will land on payment-service or worker-service,
+    which service's code the investigation will land in,
     only what the diagnoser already found at the infrastructure layer.
     """
     summary = [

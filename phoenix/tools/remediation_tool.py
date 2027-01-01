@@ -1,8 +1,9 @@
 """Remediation via docker-socket-proxy with tool-level allowlist.
 
-The proxy's own allowlist (infra/docker-socket-proxy/haproxy.cfg.template) permits
-POST only on /containers/{name}/restart, /pause and /unpause, and this module
-re-checks the same thing: only actions in ALLOWED_DOCKER_ACTIONS can ever execute.
+Restart is no longer here: it goes through the Actuator (phoenix/actuator.py), the
+one write path, with audited started and finished rows. What remains of the proxy
+path is pause and unpause (unrouted), and this module re-checks them: only actions
+in ALLOWED_DOCKER_ACTIONS can ever execute.
 No raw exec, no image build, no network/volume management.
 
 **Why rollback is here and not in the proxy.** Tier 1 acts on a *running*
@@ -25,21 +26,22 @@ import os
 
 import requests
 
-from phoenix.tools.health_tool import SERVICE_PORTS
-
 DOCKER_PROXY_URL = os.environ.get("DOCKER_PROXY_URL", "http://localhost:2375")
 
 ALLOWED_DOCKER_ACTIONS = {
-    "restart_service": {"method": "POST", "path": "/containers/{name}/restart"},
     "pause_worker": {"method": "POST", "path": "/containers/{name}/pause"},
     "resume_worker": {"method": "POST", "path": "/containers/{name}/unpause"},
 }
 
-# The container names a Tier 1 action may target: the application services
-# health_tool already knows how to inspect. postgres, phoenix-api and the
+# The container names a Tier 1 action may target. postgres, phoenix-api and the
 # observability containers are deliberately absent. Checked in _call_proxy so
 # every path to the proxy goes through it, not only the caller's choice.
-ALLOWED_CONTAINER_NAMES = frozenset(SERVICE_PORTS)
+# Transitional: this was health_tool's lab port table, moved here unchanged when
+# health_tool stopped keeping one (ticket 07). The actuator work (ticket 13) replaces
+# it with the configured services, and ticket 22 removes the constants.
+ALLOWED_CONTAINER_NAMES = frozenset({
+    "checkout-service", "auth-service", "payment-service", "worker-service", "api-gateway",
+})
 
 # Tier 2. Not reachable through _call_proxy -- see module docstring.
 ALLOWED_ROLLBACK_SERVICES = {"checkout-service"}
@@ -71,11 +73,6 @@ def _call_proxy(action: str, container_name: str) -> dict:
         return {"status": "ok", "action": action, "container": container_name}
     except requests.RequestException as exc:
         return {"status": "error", "error": str(exc)}
-
-
-def restart_service(container_name: str) -> dict:
-    """Restart a container (new process, not resumed). Tier 1, low risk."""
-    return _call_proxy("restart_service", container_name)
 
 
 def pause_worker(container_name: str) -> dict:

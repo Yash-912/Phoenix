@@ -4,6 +4,7 @@ from unittest.mock import patch
 import pytest
 
 from phoenix.graph import verification
+from phoenix.tools.observer_fakes import observe
 
 SERVICE = "checkout-service"
 
@@ -12,6 +13,15 @@ MEMORY_PROMQL = "process_resident_memory_bytes"
 ACTION_AT = "2026-09-30T10:00:00Z"
 STARTED_BEFORE = "2026-09-30T09:00:00Z"
 STARTED_AFTER = "2026-09-30T10:00:30Z"
+
+
+@pytest.fixture(autouse=True)
+def _the_services_these_tests_name_are_configured(monkeypatch, tmp_path):
+    """Verification takes its job, business URL and config key from phoenix.yaml, so each service named here is listed."""
+    observe(monkeypatch, tmp_path, [
+        {"name": SERVICE, "business_url": "http://localhost:8001/checkout"},
+        {"name": "auth-service", "config_keys": ["DB_POOL_SIZE"]},
+    ])
 
 
 # The real symptom reader, kept so the one test of its wiring can put it back.
