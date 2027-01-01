@@ -15,7 +15,7 @@ Command = Callable[[Sequence[str], Mapping[str, str]], int]
 COMMANDS: dict[str, Command] = {}
 
 # Modules that register commands when imported.
-_MODULES = ("phoenix.check_config",)
+_MODULES = ("phoenix.check_config", "phoenix.baseline")
 
 
 def command(name: str):
