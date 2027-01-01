@@ -906,7 +906,7 @@ def remediator_node(state: AgentState) -> Command:
         f"{plan.action} on {plan.container} started",
     )
     try:
-        result = dispatch(plan.action, plan.container, plan.args)
+        result = dispatch(plan.action, plan.container, plan.args, incident_id=state.incident_id)
     except Exception as exc:
         record_audit(
             state.incident_id, "remediator", "action_finished",

@@ -1,8 +1,9 @@
 """Remediation via docker-socket-proxy with tool-level allowlist.
 
-The proxy's own allowlist (infra/docker-socket-proxy/haproxy.cfg.template) permits
-POST only on /containers/{name}/restart, /pause and /unpause, and this module
-re-checks the same thing: only actions in ALLOWED_DOCKER_ACTIONS can ever execute.
+Restart is no longer here: it goes through the Actuator (phoenix/actuator.py), the
+one write path, with audited started and finished rows. What remains of the proxy
+path is pause and unpause (unrouted), and this module re-checks them: only actions
+in ALLOWED_DOCKER_ACTIONS can ever execute.
 No raw exec, no image build, no network/volume management.
 
 **Why rollback is here and not in the proxy.** Tier 1 acts on a *running*
@@ -28,7 +29,6 @@ import requests
 DOCKER_PROXY_URL = os.environ.get("DOCKER_PROXY_URL", "http://localhost:2375")
 
 ALLOWED_DOCKER_ACTIONS = {
-    "restart_service": {"method": "POST", "path": "/containers/{name}/restart"},
     "pause_worker": {"method": "POST", "path": "/containers/{name}/pause"},
     "resume_worker": {"method": "POST", "path": "/containers/{name}/unpause"},
 }
@@ -73,11 +73,6 @@ def _call_proxy(action: str, container_name: str) -> dict:
         return {"status": "ok", "action": action, "container": container_name}
     except requests.RequestException as exc:
         return {"status": "error", "error": str(exc)}
-
-
-def restart_service(container_name: str) -> dict:
-    """Restart a container (new process, not resumed). Tier 1, low risk."""
-    return _call_proxy("restart_service", container_name)
 
 
 def pause_worker(container_name: str) -> dict:

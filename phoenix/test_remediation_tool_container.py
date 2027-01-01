@@ -49,7 +49,7 @@ def proxy(monkeypatch):
 )
 @pytest.mark.parametrize(
     "tool",
-    [remediation_tool.restart_service, remediation_tool.pause_worker, remediation_tool.resume_worker],
+    [remediation_tool.pause_worker, remediation_tool.resume_worker],
 )
 def test_a_container_outside_the_allowlist_is_refused_without_calling_the_proxy(tool, name, proxy):
     result = tool(name)
@@ -72,7 +72,6 @@ def test_the_allowlist_is_the_application_services_only():
 @pytest.mark.parametrize(
     ("tool", "verb"),
     [
-        (remediation_tool.restart_service, "restart"),
         (remediation_tool.pause_worker, "pause"),
         (remediation_tool.resume_worker, "unpause"),
     ],

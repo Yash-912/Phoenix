@@ -428,6 +428,66 @@ def record_audit(
         )
 
 
+class AuditUnavailable(RuntimeError):
+    """An audit read or write that must not be skipped could not be done."""
+
+
+def write_audit_strict(
+    incident_id: int,
+    node: str,
+    event_type: str,
+    detail: dict,
+    reasoning_text: str | None,
+) -> None:
+    """Append one audit row, or raise AuditUnavailable if it was not durably written.
+
+    record_audit is built so a run without a database still diagnoses: it swallows
+    a failed write. The actuator cannot work that way. A started row that was not
+    written means an action with no trail, so the actuator needs to know, and it
+    does not act. Commits before returning.
+    """
+    if _get_pool() is None:
+        raise AuditUnavailable(_pool_error or "no database to write the audit row to")
+    try:
+        _execute(
+            INSERT_AUDIT,
+            {
+                "incident_id": incident_id,
+                "node": node,
+                "event_type": event_type,
+                "detail": _jsonb(detail),
+                "reasoning_text": reasoning_text,
+            },
+        )
+    except Exception as exc:
+        raise AuditUnavailable(f"audit row for {node}/{event_type} not written: {exc}") from exc
+
+
+def list_unfinished_actions(started_type: str, closing_types: tuple[str, ...]) -> list[tuple[int, dict]]:
+    """(incident id, started detail) for each started row with no closing row, oldest first.
+
+    A started and a closing row are paired on detail->>'action_id'. Raises
+    AuditUnavailable when the trail cannot be read: an empty answer from an
+    unreadable table would look like "nothing was interrupted".
+    """
+    pool = _get_pool()
+    if pool is None:
+        raise AuditUnavailable(_pool_error or "no database to read the audit trail from")
+    try:
+        with pool.connection() as conn:
+            rows = conn.execute(
+                "SELECT s.incident_id, s.detail FROM audit_log s "
+                "WHERE s.event_type = %(started)s AND NOT EXISTS ("
+                "SELECT 1 FROM audit_log f WHERE f.event_type = ANY(%(closing)s) "
+                "AND f.detail->>'action_id' = s.detail->>'action_id') "
+                "ORDER BY s.id",
+                {"started": started_type, "closing": list(closing_types)},
+            ).fetchall()
+    except Exception as exc:
+        raise AuditUnavailable(f"could not read unfinished actions: {exc}") from exc
+    return [(row[0], row[1]) for row in rows]
+
+
 def close_persistence() -> None:
     """Close the pool this module opened, if it ever opened one.
 

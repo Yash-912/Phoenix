@@ -175,7 +175,6 @@ def test_rollback_is_not_in_the_tier_1_proxy_allowlist():
     absence from this table is why the compose path exists at all."""
     assert "rollback_deployment" not in remediation_tool.ALLOWED_DOCKER_ACTIONS
     assert set(remediation_tool.ALLOWED_DOCKER_ACTIONS) == {
-        "restart_service",
         "pause_worker",
         "resume_worker",
     }
