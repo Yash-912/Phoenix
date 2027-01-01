@@ -7,17 +7,17 @@ actions in their own table is what makes that a property the test suite can
 enforce rather than a property the code comments assert.
 
 restart_service is Tier 1 and acts through the Actuator. rollback_deployment is
-Tier 2 and, by necessity, does not -- replacing a container needs DELETE and
-NETWORKS on the socket, which the proxy denies and this phase deliberately did
-not widen. Its extra arguments are fixed here rather than at the call site, so
-the only thing a caller can influence is the container name.
+Tier 2 and acts through the Actuator too (graph/deployment_rollback.py): it takes the
+incident from the dispatch and exactly two marker ids chosen by the policy, and never an
+image or a version. rollback_config is Tier 2 and acts through the Actuator as well (graph/config_rollback.py):
+the incident, the key and two marker ids, never a value (it is read from the snapshot).
 """
 
 from collections.abc import Callable
 from contextvars import ContextVar
 
 from phoenix import actuator
-from phoenix.tools import remediation_tool
+from phoenix.graph import config_rollback, deployment_rollback
 
 # The incident whose action is being dispatched. The table's callables take only a
 # container name, so the incident (which the actuator's audit rows belong to) rides
@@ -47,15 +47,30 @@ REMEDIATION_DISPATCH: dict[str, Callable[[str], dict]] = {
     "restart_service": restart_service,
 }
 
+def _rollback_deployment(container: str, *args: str) -> dict:
+    """Tier 2 deployment rollback: the service and two marker ids, through the Actuator."""
+    if len(args) != 2:
+        return {"status": "error", "action": "rollback_deployment",
+                "error": "a deployment rollback takes exactly the target and the origin marker ids, so it was not run"}
+    return deployment_rollback.rollback_deployment(container, args[0], args[1], _incident.get())
+
+
+def _rollback_config(container: str, *args: str) -> dict:
+    """Tier 2 config rollback: the service, the key and two marker ids, through the Actuator."""
+    if len(args) != 3:
+        return {"status": "error", "action": "rollback_config",
+                "error": "a config rollback takes exactly the key and the target and origin marker ids, so it was not run"}
+    return config_rollback.rollback_config(container, args[0], args[1], args[2], _incident.get())
+
+
 # Actions with a different signature, bound to their fixed extra arguments.
-# rollback_deployment receives (service, target_version, rolled_back_from); the
-# version comes from deployment history via rollback_target, never from the
-# model. rollback_config receives (service, key, target_value,
-# rolled_back_from); key and value come from config_rollback_target on the
-# same basis. The marker name in both is provenance for the audit trail.
+# rollback_deployment receives (service, target_marker_id, from_marker_id), both chosen by code
+# from the markers via rollback_target, never by the model. rollback_config receives
+# (service, key, target_marker_id, from_marker_id), chosen on the same basis by
+# config_rollback_target; the value is not among them.
 TIER_2_DISPATCH: dict[str, Callable[..., dict]] = {
-    "rollback_deployment": remediation_tool.rollback_deployment,
-    "rollback_config": remediation_tool.rollback_config,
+    "rollback_deployment": _rollback_deployment,
+    "rollback_config": _rollback_config,
 }
 
 
@@ -68,5 +83,9 @@ def dispatch(action: str, container: str | None, args: tuple[str, ...] = (), inc
         finally:
             _incident.reset(token)
     if action in TIER_2_DISPATCH:
-        return TIER_2_DISPATCH[action](container, *args)
+        token = _incident.set(incident_id)
+        try:
+            return TIER_2_DISPATCH[action](container, *args)
+        finally:
+            _incident.reset(token)
     return {"status": "error", "error": f"action '{action}' is not dispatchable"}

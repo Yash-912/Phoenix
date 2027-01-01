@@ -20,7 +20,7 @@ from phoenix.config import load_settings
 from phoenix.graph import persist, watcher
 from phoenix.graph import remediation_dispatch as dispatch
 from phoenix.graph.test_persist import _live, clean_persist  # noqa: F401 - the stub driver and its autouse reset
-from phoenix.test_actuator import DOC, ENV, FakeAudit, FakeDriver, settings
+from phoenix.test_actuator import DOC, ENV, FakeAudit, FakeDriver, settings, webhook_settings
 from phoenix.tools import remediation_tool
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -128,9 +128,11 @@ def test_a_restart_before_the_actuator_is_configured_is_refused():
     assert result["status"] == "error" and "not configured" in result["error"]
 
 
-def test_a_restart_with_a_valid_but_unimplemented_driver_is_refused_and_audited(tmp_path):
+def test_a_restart_with_a_valid_but_unimplemented_driver_is_refused_and_audited(tmp_path, monkeypatch):
     audit = FakeAudit()
-    actuator_module.configure(settings(tmp_path), audit=audit)  # the real driver table
+    # both real drivers exist now (tickets 14 and 15), so a table entry that is still a stub stands in
+    monkeypatch.setitem(actuator_module.DRIVER_FACTORIES, "webhook", actuator_module._unimplemented("webhook"))
+    actuator_module.configure(webhook_settings(tmp_path), audit=audit)
 
     result = dispatch.dispatch("restart_service", "orders", incident_id=3)
 
