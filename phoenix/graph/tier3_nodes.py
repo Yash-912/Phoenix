@@ -49,7 +49,6 @@ TOOL_DISPATCH_TIER3 = {
     ),
 }
 
-PR_BASE_BRANCH = "main"
 MAX_PATCH_ATTEMPTS = 3
 
 
@@ -75,6 +74,19 @@ def _escalate(state: AgentState, node: str, event_type: str, reason: str, extra:
     _say(f"[{node}] {reason} -> end (escalate)")
     record_audit(state.incident_id, node, event_type, {"iteration": state.tier3_iteration, **(extra or {})}, reason)
     return Command(goto=END, update={"status": "escalated", "escalation_reason": reason, **(extra or {})})
+
+
+def _no_repository(state: AgentState, node: str, event_type: str) -> Command:
+    """Stop a node that needs the service's clone when its repo block is missing or unusable.
+
+    Every write step starts from the service's own repo block and from nothing else: there is no
+    fallback directory to patch, test or open a pull request against.
+    """
+    return _escalate(
+        state, node, event_type,
+        f"{state.service_name} has no usable repo block in phoenix.yaml, so Tier 3 has no clone to patch",
+        {"tier3_status": "no_repository"},
+    )
 
 
 def _llm_unavailable(state: AgentState, node: str, exc: LLMCallError, extra: dict | None = None) -> Command:
@@ -255,7 +267,11 @@ def patch_generator_node(state: AgentState) -> Command:
             {"tier3_status": "patch_rejected"},
         )
 
-    current = patch_tool.read_committed(file_path)
+    scope = repo_tool.scope_for_service(state.service_name)
+    if scope is None:
+        return _no_repository(state, "patch_generator", "patch_generation_failed")
+
+    current = patch_tool.read_committed(scope, file_path)
     if current.get("status") != "ok":
         return _escalate(
             state, "patch_generator", "patch_generation_failed",
@@ -291,7 +307,7 @@ def patch_generator_node(state: AgentState) -> Command:
                 {"tier3_status": "patch_rejected", "tokens_spent": tokens_spent},
             )
 
-        candidate = patch_tool.generate_patch(file_path, patch_decision.output.new_content)
+        candidate = patch_tool.generate_patch(scope, file_path, patch_decision.output.new_content)
         if candidate.get("status") != "ok":
             return _escalate(
                 state, "patch_generator", "patch_generation_failed",
@@ -369,8 +385,12 @@ def patch_validator_node(state: AgentState) -> Command:
     if not file_path:
         return _escalate(state, "patch_validator", "validation_failed", "no patch candidate to validate", {"tier3_status": "validation_failed"})
 
+    scope = repo_tool.scope_for_service(state.service_name)
+    if scope is None:
+        return _no_repository(state, "patch_validator", "validation_failed")
+
     branch = worktree_tool.new_branch_name(state.incident_id, state.service_name)
-    created = worktree_tool.create_worktree(branch)
+    created = worktree_tool.create_worktree(scope, branch)
     if created.get("status") != "ok":
         return _escalate(
             state, "patch_validator", "validation_failed",
@@ -380,7 +400,7 @@ def patch_validator_node(state: AgentState) -> Command:
     worktree_path = created["path"]
 
     def _fail(reason: str, partial: dict) -> Command:
-        worktree_tool.discard_worktree(worktree_path, branch)
+        worktree_tool.discard_worktree(scope, worktree_path, branch)
         return _escalate(
             state, "patch_validator", "validation_failed", reason,
             {"tier3_status": "validation_failed", "patch_validation": partial},
@@ -406,7 +426,7 @@ def patch_validator_node(state: AgentState) -> Command:
             {"applied": True, "commit_sha": commit_sha, "diff_valid": False},
         )
 
-    base = patch_tool.read_committed(file_path)
+    base = patch_tool.read_committed(scope, file_path)
     if base.get("status") != "ok":
         return _fail(
             f"could not read the committed base of '{file_path}' to re-check the patch: {base.get('error')}",
@@ -426,11 +446,16 @@ def patch_validator_node(state: AgentState) -> Command:
             {"applied": True, "commit_sha": commit_sha, "diff_valid": False},
         )
 
-    test_paths = test_runner_tool.discover_tests_for(file_path)
-    test_result = test_runner_tool.run_tests(worktree_path, test_paths)
-    lint_result = test_runner_tool.run_linter(worktree_path, file_path)
+    # The user's own install, test and lint commands, in a fresh virtual environment with
+    # credentials removed (see test_runner_tool). With no lint command of its own a service gets
+    # pyflakes on the one patched file.
+    test_result = test_runner_tool.run_tests(scope, worktree_path)
+    if scope.lint_command:
+        lint_result = test_result.get("lint") or {"status": "error", "error": "the lint command did not run"}
+    else:
+        lint_result = test_runner_tool.run_linter(scope, worktree_path, file_path)
 
-    tests_passed = test_result.get("status") == "ok"
+    tests_passed = test_result.get("tests_passed", test_result.get("status") == "ok") is True
     lint_passed = lint_result.get("status") == "ok"
 
     patch_validation = {
@@ -438,7 +463,7 @@ def patch_validator_node(state: AgentState) -> Command:
         "commit_sha": commit_sha,
         "diff_valid": True,
         "scope_ok": True,
-        "tests_discovered": test_paths,
+        "test_command": scope.test_command,
         "tests_passed": tests_passed,
         "test_result": test_result,
         "lint_passed": lint_passed,
@@ -457,7 +482,7 @@ def patch_validator_node(state: AgentState) -> Command:
             f"patch rejected: tests_passed={tests_passed} ({test_result.get('error') or test_result.get('returncode')}), "
             f"lint_passed={lint_passed} ({lint_result.get('error') or lint_result.get('returncode')})"
         )
-        worktree_tool.discard_worktree(worktree_path, branch)
+        worktree_tool.discard_worktree(scope, worktree_path, branch)
         return _escalate(
             state, "patch_validator", "validation_failed", reason,
             {"tier3_status": "validation_failed", "patch_validation": patch_validation},
@@ -465,7 +490,7 @@ def patch_validator_node(state: AgentState) -> Command:
 
     pushed = worktree_tool.push_branch(worktree_path, branch)
     if pushed.get("status") != "ok":
-        worktree_tool.discard_worktree(worktree_path, branch)
+        worktree_tool.discard_worktree(scope, worktree_path, branch)
         return _escalate(
             state, "patch_validator", "validation_failed",
             f"validated patch could not be pushed: {pushed.get('error')}",
@@ -488,7 +513,7 @@ def patch_validator_node(state: AgentState) -> Command:
     )
 
 
-def _retire_unused_branch(state: AgentState, why: str, keep: str | None = None) -> None:
+def _retire_unused_branch(state: AgentState, scope, why: str, keep: str | None = None) -> None:
     """Delete the remote branch this run pushed when the run ends without a PR.
 
     discard_worktree only removes the local branch, so a pushed branch that never
@@ -502,8 +527,15 @@ def _retire_unused_branch(state: AgentState, why: str, keep: str | None = None) 
     branch = state.worktree_branch
     if not branch or branch == keep:
         return
+    if scope is None:
+        record_audit(
+            state.incident_id, "pr_opener", "remote_branch_kept",
+            {"branch": branch, "reason": "the service's repo block is unusable, so its remote cannot be reached"},
+            f"kept {branch} on origin: no usable repo block",
+        )
+        return
     try:
-        lookup = has_open_pull_request_for(branch)
+        lookup = has_open_pull_request_for(scope, branch)
         if lookup.get("status") != "ok" or lookup.get("open"):
             reason = (
                 "an open pull request uses this branch" if lookup.get("status") == "ok"
@@ -511,7 +543,7 @@ def _retire_unused_branch(state: AgentState, why: str, keep: str | None = None) 
             )
             record_audit(state.incident_id, "pr_opener", "remote_branch_kept", {"branch": branch, "reason": reason}, f"kept {branch} on origin: {reason}")
             return
-        deleted = worktree_tool.delete_remote_branch(branch)
+        deleted = worktree_tool.delete_remote_branch(scope, branch)
         if deleted.get("status") == "ok":
             record_audit(state.incident_id, "pr_opener", "remote_branch_deleted", {"branch": branch, "why": why}, f"deleted unused {branch} from origin ({why})")
         else:
@@ -528,24 +560,29 @@ def pr_opener_node(state: AgentState) -> Command:
     The branch the validator pushed is removed from origin on every path that ends
     without a PR, including an exception, so a run cannot leave an orphan behind.
     """
+    scope = repo_tool.scope_for_service(state.service_name)
     try:
-        return _open_pull_request(state)
+        return _open_pull_request(state, scope)
     except Exception:
-        _retire_unused_branch(state, "the run failed before a pull request existed")
+        _retire_unused_branch(state, scope, "the run failed before a pull request existed")
         raise
 
 
-def _open_pull_request(state: AgentState) -> Command:
+def _open_pull_request(state: AgentState, scope) -> Command:
     validation = state.patch_validation or {}
     required = ("scope_ok", "applied", "tests_passed", "lint_passed", "diff_valid")
     if not all(validation.get(flag) for flag in required):
         missing = [flag for flag in required if not validation.get(flag)]
-        _retire_unused_branch(state, "validation flags were not all true")
+        _retire_unused_branch(state, scope, "validation flags were not all true")
         return _escalate(
             state, "pr_opener", "pr_blocked",
             f"refusing to open a PR: validation flags not all true (missing: {missing})",
             {"tier3_status": "pr_failed"},
         )
+
+    if scope is None:
+        _retire_unused_branch(state, scope, "the service has no usable repo block")
+        return _no_repository(state, "pr_opener", "pr_failed")
 
     candidate = state.patch_candidate or {}
     defect = state.tier3_defect or {}
@@ -561,9 +598,9 @@ def _open_pull_request(state: AgentState) -> Command:
         f"**Fix:** {candidate.get('rationale', 'n/a')}\n\n"
         f"**File changed:** `{candidate.get('file_path')}` "
         f"({candidate.get('changed_lines')} lines, {candidate.get('hunks')} hunk(s))\n\n"
-        f"**Tests run:** {', '.join(validation.get('tests_discovered') or []) or 'none discovered'} "
+        f"**Tests run:** `{validation.get('test_command') or 'none'}` "
         f"-- passed: {validation.get('tests_passed')}\n\n"
-        f"**Lint:** pyflakes -- passed: {validation.get('lint_passed')}\n\n"
+        f"**Lint:** `{scope.lint_command or 'pyflakes'}` -- passed: {validation.get('lint_passed')}\n\n"
         f"**Commit:** {validation.get('commit_sha')}\n\n"
         "---\n"
         "Opened autonomously by Phoenix Tier 3. **This PR requires human review and "
@@ -577,7 +614,7 @@ def _open_pull_request(state: AgentState) -> Command:
     # Opening it again only makes the reviewer read it twice; the existing PR is
     # told it happened again instead. A lookup that fails is not an answer of "no
     # duplicate", so it is recorded, and the PR is opened as it always was.
-    lookup = find_open_duplicate(validation.get("final_diff") or "")
+    lookup = find_open_duplicate(scope, validation.get("final_diff") or "")
     existing = lookup.get("duplicate") if lookup.get("status") == "ok" else None
     if lookup.get("status") != "ok":
         record_audit(
@@ -587,7 +624,7 @@ def _open_pull_request(state: AgentState) -> Command:
     if existing:
         safety_policy.assert_tier3_action("comment_on_pull_request")
         comment = comment_on_pull_request(
-            existing["number"],
+            scope, existing["number"],
             f"Phoenix produced this same fix again for incident #{state.incident_id} "
             f"({state.service_name}), so no new PR was opened. The fault recurred; "
             f"this PR is still the open proposal.",
@@ -598,8 +635,8 @@ def _open_pull_request(state: AgentState) -> Command:
             f"an open PR (#{existing['number']}) already carries this change; no new PR opened",
         )
         if state.worktree_path:
-            worktree_tool.discard_worktree(state.worktree_path, state.worktree_branch)
-        _retire_unused_branch(state, "an open PR already carries this change", keep=existing.get("branch"))
+            worktree_tool.discard_worktree(scope, state.worktree_path, state.worktree_branch)
+        _retire_unused_branch(state, scope, "an open PR already carries this change", keep=existing.get("branch"))
         _say(f"[pr_opener] {existing['url']} already carries this change -> no new PR, STOP for human review")
         return Command(
             goto=END,
@@ -611,14 +648,14 @@ def _open_pull_request(state: AgentState) -> Command:
         )
 
     safety_policy.assert_tier3_action("open_pull_request")
-    result = open_pull_request(state.worktree_branch, title, body, base=worktree_tool.current_branch() or PR_BASE_BRANCH)
+    result = open_pull_request(scope, state.worktree_branch, title, body)
     record_audit(state.incident_id, "pr_opener", "pr_result", {"result": result}, None)
 
     if state.worktree_path:
-        worktree_tool.discard_worktree(state.worktree_path, state.worktree_branch)
+        worktree_tool.discard_worktree(scope, state.worktree_path, state.worktree_branch)
 
     if result.get("status") != "ok":
-        _retire_unused_branch(state, "gh pr create failed")
+        _retire_unused_branch(state, scope, "gh pr create failed")
         return _escalate(
             state, "pr_opener", "pr_failed", f"gh pr create failed: {result.get('error')}",
             {"tier3_status": "pr_failed", "pr_result": result},

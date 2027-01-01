@@ -8,20 +8,20 @@ import subprocess
 import phoenix.tools.github_tool as github_tool
 
 
-def test_open_pull_request_refuses_a_protected_head_branch():
-    result = github_tool.open_pull_request("main", "title", "body")
+def test_open_pull_request_refuses_a_protected_head_branch(sample_scope):
+    result = github_tool.open_pull_request(sample_scope, "main", "title", "body")
 
     assert result["status"] == "error"
     assert "protected" in result["error"]
 
 
-def test_open_pull_request_refuses_an_empty_title():
-    result = github_tool.open_pull_request("phoenix/some-branch", "   ", "body")
+def test_open_pull_request_refuses_an_empty_title(sample_scope):
+    result = github_tool.open_pull_request(sample_scope, "phoenix/some-branch", "   ", "body")
 
     assert result["status"] == "error"
 
 
-def test_open_pull_request_never_shells_out_with_shell_true(monkeypatch):
+def test_open_pull_request_never_shells_out_with_shell_true(monkeypatch, sample_scope):
     captured = {}
 
     def fake_run(argv, **kwargs):
@@ -31,7 +31,7 @@ def test_open_pull_request_never_shells_out_with_shell_true(monkeypatch):
 
     monkeypatch.setattr(subprocess, "run", fake_run)
 
-    result = github_tool.open_pull_request("phoenix/tier3-test", "A title", "A body")
+    result = github_tool.open_pull_request(sample_scope, "phoenix/tier3-test", "A title", "A body")
 
     assert result["status"] == "ok"
     assert result["url"] == "https://github.com/x/y/pull/1"
@@ -40,13 +40,13 @@ def test_open_pull_request_never_shells_out_with_shell_true(monkeypatch):
     assert "--head" in captured["argv"] and "phoenix/tier3-test" in captured["argv"]
 
 
-def test_open_pull_request_reports_the_real_gh_failure(monkeypatch):
+def test_open_pull_request_reports_the_real_gh_failure(monkeypatch, sample_scope):
     def fake_run(argv, **kwargs):
         return subprocess.CompletedProcess(argv, 1, stdout="", stderr="pull request create failed: some reason")
 
     monkeypatch.setattr(subprocess, "run", fake_run)
 
-    result = github_tool.open_pull_request("phoenix/tier3-test", "A title", "A body")
+    result = github_tool.open_pull_request(sample_scope, "phoenix/tier3-test", "A title", "A body")
 
     assert result["status"] == "error"
     assert "some reason" in result["error"]
@@ -111,30 +111,30 @@ def _pr(number, title="[Phoenix Tier 3] incident #7: fix services/payment-servic
     return {"number": number, "url": f"https://github.com/x/y/pull/{number}", "title": title, "headRefName": f"phoenix/b{number}"}
 
 
-def test_an_open_phoenix_pr_with_the_same_change_is_reported_as_the_duplicate(monkeypatch):
+def test_an_open_phoenix_pr_with_the_same_change_is_reported_as_the_duplicate(monkeypatch, sample_scope):
     _gh(monkeypatch, [_pr(24), _pr(25)], {24: _diff(added="    other"), 25: _diff(index="aaa..bbb")})
 
-    result = github_tool.find_open_duplicate(_diff())
+    result = github_tool.find_open_duplicate(sample_scope, _diff())
 
     assert result["status"] == "ok"
     assert result["duplicate"] == {"number": 25, "url": "https://github.com/x/y/pull/25", "branch": "phoenix/b25"}
 
 
-def test_no_open_pr_with_the_same_change_means_no_duplicate(monkeypatch):
+def test_no_open_pr_with_the_same_change_means_no_duplicate(monkeypatch, sample_scope):
     _gh(monkeypatch, [_pr(24)], {24: _diff(added="    other")})
 
-    assert github_tool.find_open_duplicate(_diff()) == {"status": "ok", "duplicate": None}
+    assert github_tool.find_open_duplicate(sample_scope, _diff()) == {"status": "ok", "duplicate": None}
 
 
-def test_a_pr_that_is_not_a_phoenix_pr_is_never_diffed_or_matched(monkeypatch):
+def test_a_pr_that_is_not_a_phoenix_pr_is_never_diffed_or_matched(monkeypatch, sample_scope):
     calls = []
     _gh(monkeypatch, [_pr(3, title="someone's own PR")], {3: _diff()}, calls)
 
-    assert github_tool.find_open_duplicate(_diff())["duplicate"] is None
+    assert github_tool.find_open_duplicate(sample_scope, _diff())["duplicate"] is None
     assert not any(argv[:3] == ["gh", "pr", "diff"] for argv in calls)
 
 
-def test_the_lookup_asks_only_for_open_prs_and_never_shells_out_with_shell_true(monkeypatch):
+def test_the_lookup_asks_only_for_open_prs_and_never_shells_out_with_shell_true(monkeypatch, sample_scope):
     calls, kwargs_seen = [], []
     import json
 
@@ -145,42 +145,42 @@ def test_the_lookup_asks_only_for_open_prs_and_never_shells_out_with_shell_true(
 
     monkeypatch.setattr(subprocess, "run", fake_run)
 
-    github_tool.find_open_duplicate(_diff())
+    github_tool.find_open_duplicate(sample_scope, _diff())
 
     assert calls[0][:3] == ["gh", "pr", "list"] and "open" in calls[0]
     assert all(k["shell"] is False for k in kwargs_seen)
 
 
-def test_a_pr_whose_diff_cannot_be_read_is_skipped_not_fatal(monkeypatch):
+def test_a_pr_whose_diff_cannot_be_read_is_skipped_not_fatal(monkeypatch, sample_scope):
     _gh(monkeypatch, [_pr(24), _pr(25)], {24: None, 25: _diff()})
 
-    assert github_tool.find_open_duplicate(_diff())["duplicate"]["number"] == 25
+    assert github_tool.find_open_duplicate(sample_scope, _diff())["duplicate"]["number"] == 25
 
 
-def test_a_failed_listing_is_an_error_not_an_answer_of_no_duplicate(monkeypatch):
+def test_a_failed_listing_is_an_error_not_an_answer_of_no_duplicate(monkeypatch, sample_scope):
     monkeypatch.setattr(subprocess, "run", lambda argv, **kw: subprocess.CompletedProcess(argv, 1, stdout="", stderr="auth required"))
 
-    result = github_tool.find_open_duplicate(_diff())
+    result = github_tool.find_open_duplicate(sample_scope, _diff())
 
     assert result["status"] == "error" and "auth required" in result["error"]
 
 
-def test_an_unreadable_listing_is_an_error(monkeypatch):
+def test_an_unreadable_listing_is_an_error(monkeypatch, sample_scope):
     _gh(monkeypatch, "not json", {})
 
-    assert github_tool.find_open_duplicate(_diff())["status"] == "error"
+    assert github_tool.find_open_duplicate(sample_scope, _diff())["status"] == "error"
 
 
-def test_a_diff_with_nothing_to_fingerprint_is_an_error_never_a_match(monkeypatch):
+def test_a_diff_with_nothing_to_fingerprint_is_an_error_never_a_match(monkeypatch, sample_scope):
     _gh(monkeypatch, [_pr(24)], {24: ""})
 
-    assert github_tool.find_open_duplicate("")["status"] == "error"
+    assert github_tool.find_open_duplicate(sample_scope, "")["status"] == "error"
 
 
 # --- commenting on the PR that already exists --------------------------------------------
 
 
-def test_comment_on_pull_request_posts_to_that_pr_without_a_shell(monkeypatch):
+def test_comment_on_pull_request_posts_to_that_pr_without_a_shell(monkeypatch, sample_scope):
     captured = {}
 
     def fake_run(argv, **kwargs):
@@ -189,7 +189,7 @@ def test_comment_on_pull_request_posts_to_that_pr_without_a_shell(monkeypatch):
 
     monkeypatch.setattr(subprocess, "run", fake_run)
 
-    result = github_tool.comment_on_pull_request(25, "seen again in incident 9")
+    result = github_tool.comment_on_pull_request(sample_scope, 25, "seen again in incident 9")
 
     assert result["status"] == "ok"
     assert captured["argv"][:4] == ["gh", "pr", "comment", "25"]
@@ -197,28 +197,28 @@ def test_comment_on_pull_request_posts_to_that_pr_without_a_shell(monkeypatch):
     assert captured["kwargs"]["shell"] is False
 
 
-def test_comment_on_pull_request_refuses_a_non_numeric_pr_and_an_empty_body(monkeypatch):
+def test_comment_on_pull_request_refuses_a_non_numeric_pr_and_an_empty_body(monkeypatch, sample_scope):
     monkeypatch.setattr(subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(AssertionError("ran gh")))
 
-    assert github_tool.comment_on_pull_request("25; rm -rf", "x")["status"] == "error"
-    assert github_tool.comment_on_pull_request(25, "  ")["status"] == "error"
+    assert github_tool.comment_on_pull_request(sample_scope, "25; rm -rf", "x")["status"] == "error"
+    assert github_tool.comment_on_pull_request(sample_scope, 25, "  ")["status"] == "error"
 
 
-def test_comment_on_pull_request_reports_the_real_gh_failure(monkeypatch):
+def test_comment_on_pull_request_reports_the_real_gh_failure(monkeypatch, sample_scope):
     monkeypatch.setattr(subprocess, "run", lambda argv, **kw: subprocess.CompletedProcess(argv, 1, stdout="", stderr="no permission"))
 
-    result = github_tool.comment_on_pull_request(25, "hello")
+    result = github_tool.comment_on_pull_request(sample_scope, 25, "hello")
 
     assert result["status"] == "error" and "no permission" in result["error"]
 
 
-def test_open_pull_request_never_fabricates_a_url_when_gh_reports_no_url(monkeypatch):
+def test_open_pull_request_never_fabricates_a_url_when_gh_reports_no_url(monkeypatch, sample_scope):
     def fake_run(argv, **kwargs):
         return subprocess.CompletedProcess(argv, 0, stdout="no url here\n", stderr="")
 
     monkeypatch.setattr(subprocess, "run", fake_run)
 
-    result = github_tool.open_pull_request("phoenix/tier3-test", "A title", "A body")
+    result = github_tool.open_pull_request(sample_scope, "phoenix/tier3-test", "A title", "A body")
 
     assert result["status"] == "error"
     assert "no URL" in result["error"]
@@ -239,10 +239,10 @@ def _gh_result(monkeypatch, stdout="", returncode=0, stderr=""):
     return captured
 
 
-def test_a_branch_with_an_open_pr_is_reported_open(monkeypatch):
+def test_a_branch_with_an_open_pr_is_reported_open(monkeypatch, sample_scope):
     captured = _gh_result(monkeypatch, stdout='[{"number": 7}]')
 
-    result = github_tool.has_open_pull_request_for("phoenix/tier3-incident-1-x-1")
+    result = github_tool.has_open_pull_request_for(sample_scope, "phoenix/tier3-incident-1-x-1")
 
     assert result == {"status": "ok", "open": True}
     assert captured["argv"][:3] == ["gh", "pr", "list"]
@@ -251,32 +251,32 @@ def test_a_branch_with_an_open_pr_is_reported_open(monkeypatch):
     assert captured["kwargs"]["shell"] is False
 
 
-def test_a_branch_with_no_open_pr_is_reported_not_open(monkeypatch):
+def test_a_branch_with_no_open_pr_is_reported_not_open(monkeypatch, sample_scope):
     _gh_result(monkeypatch, stdout="[]")
 
-    assert github_tool.has_open_pull_request_for("phoenix/tier3-x") == {"status": "ok", "open": False}
+    assert github_tool.has_open_pull_request_for(sample_scope, "phoenix/tier3-x") == {"status": "ok", "open": False}
 
 
-def test_a_failed_listing_is_an_error_not_a_no(monkeypatch):
+def test_a_failed_listing_is_an_error_not_a_no(monkeypatch, sample_scope):
     _gh_result(monkeypatch, returncode=1, stderr="rate limited")
 
-    result = github_tool.has_open_pull_request_for("phoenix/tier3-x")
+    result = github_tool.has_open_pull_request_for(sample_scope, "phoenix/tier3-x")
 
     assert result["status"] == "error"
     assert "open" not in result
 
 
-def test_an_unreadable_listing_is_an_error_not_a_no(monkeypatch):
+def test_an_unreadable_listing_is_an_error_not_a_no(monkeypatch, sample_scope):
     _gh_result(monkeypatch, stdout="not json")
 
-    assert github_tool.has_open_pull_request_for("phoenix/tier3-x")["status"] == "error"
+    assert github_tool.has_open_pull_request_for(sample_scope, "phoenix/tier3-x")["status"] == "error"
 
 
-def test_a_protected_or_empty_branch_is_refused_without_calling_gh(monkeypatch):
+def test_a_protected_or_empty_branch_is_refused_without_calling_gh(monkeypatch, sample_scope):
     def boom(*a, **k):
         raise AssertionError("gh was called")
 
     monkeypatch.setattr(subprocess, "run", boom)
 
-    assert github_tool.has_open_pull_request_for("main")["status"] == "error"
-    assert github_tool.has_open_pull_request_for("")["status"] == "error"
+    assert github_tool.has_open_pull_request_for(sample_scope, "main")["status"] == "error"
+    assert github_tool.has_open_pull_request_for(sample_scope, "")["status"] == "error"
