@@ -12,6 +12,7 @@ from fastapi.staticfiles import StaticFiles
 import db
 import incident_trace
 import intake
+from phoenix import keep_on_record
 from phoenix.config import load_or_exit
 from schemas import AlertmanagerWebhookPayload, ApprovalDecision, DeploymentRecord, MarkGood
 
@@ -253,8 +254,17 @@ def record_deployment(body: DeploymentRecord):
         row = db.record_marker(body.service, body.image, body.git_ref, body.config)
     except psycopg.Error as exc:
         raise HTTPException(status_code=503, detail=f"database unavailable: {type(exc).__name__}") from exc
-    return {"id": row["id"], "service": row["service"], "state": row["state"],
-            "recorded_at": row["recorded_at"], "replaces": row["replaces_id"]}
+    recorded = {"id": row["id"], "service": row["service"], "state": row["state"],
+                "recorded_at": row["recorded_at"], "replaces": row["replaces_id"]}
+    # The marker is already recorded and stays so. A failed keep is reported beside it, not
+    # as a failed deploy: a retry would record a second marker for the same deploy.
+    try:
+        failure = keep_on_record.keep_recorded_marker(app.state.settings, body.service, row["id"])
+    except Exception as exc:  # noqa: BLE001
+        failure = {"error": f"{type(exc).__name__}: {exc}"}
+    if failure is not None:
+        recorded["keep_error"] = failure["error"]
+    return recorded
 
 
 @app.get("/deployments/{service}")

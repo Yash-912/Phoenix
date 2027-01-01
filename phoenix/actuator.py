@@ -36,6 +36,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Callable, Iterable, Mapping, Protocol
 
+from phoenix.builtin_driver import build_builtin_driver
 from phoenix.config import ActuatorSettings, Settings
 
 STARTED = "actuator_action_started"
@@ -144,9 +145,8 @@ def _webhook(settings: ActuatorSettings) -> Driver:
     return WebhookDriver(settings)
 
 
-# Ticket 14 replaces the builtin entry with a real driver.
 DRIVER_FACTORIES: dict[str, Callable[[ActuatorSettings], Driver]] = {
-    "builtin": _unimplemented("builtin"),
+    "builtin": build_builtin_driver,
     "webhook": _webhook,
 }
 
