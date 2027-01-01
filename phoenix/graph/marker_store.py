@@ -15,7 +15,7 @@ marker it replaced.
 from phoenix.graph import persist
 
 RECENT_MARKERS = """
-SELECT id, service, image, git_ref, config, state, recorded_at, replaces_id
+SELECT id, service, image, git_ref, config, state, recorded_at, replaces_id, rolled_back_from_id
 FROM markers WHERE service = %(service)s ORDER BY recorded_at DESC, id DESC LIMIT %(limit)s
 """
 
@@ -44,8 +44,9 @@ def recent_markers(service: str, limit: int = 10) -> list[dict]:
             "config": config or {},
             "state": state,
             "previous_marker": replaces_id,
+            "rolled_back_from": rolled_back_from,
         }
-        for marker_id, row_service, image, git_ref, config, state, recorded_at, replaces_id in rows
+        for marker_id, row_service, image, git_ref, config, state, recorded_at, replaces_id, rolled_back_from in rows
     ]
 
 
@@ -106,6 +107,108 @@ def _conditional_update(sql: str, params: dict, what: str) -> bool:
     except Exception as exc:  # noqa: BLE001
         raise MarkerStoreError(f"{what} was not recorded: {type(exc).__name__}") from exc
     return changed == 1
+
+
+# --- the deployment rollback's writes ---------------------------------------------------
+#
+# A rollback writes two things. The marker it rolled back from becomes bad (never good: the
+# only state written here), and Phoenix records its own marker: a copy of the target's image,
+# git reference and config snapshot, naming the marker it undid. The rollback marker starts
+# unverified, as the table default; only the soak rule can make it good.
+
+MARK_BAD = "UPDATE markers SET state = 'bad' WHERE id = %(id)s"
+
+LOCK_SERVICE_MARKERS = "SELECT pg_advisory_xact_lock(hashtext(%(lock_key)s))"
+
+INSERT_ROLLBACK_MARKER = """
+INSERT INTO markers (service, image, git_ref, config, replaces_id, rolled_back_from_id)
+SELECT service, image, git_ref, config,
+    (SELECT id FROM markers WHERE service = %(service)s ORDER BY recorded_at DESC, id DESC LIMIT 1),
+    %(from_id)s
+FROM markers WHERE id = %(target)s AND service = %(service)s
+RETURNING id
+"""
+
+
+def _is_id(value) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value > 0
+
+
+def mark_bad(marker_id: int) -> bool:
+    """Make a marker bad, whatever state it was in. False when no such marker exists.
+
+    Bad is permanent: nothing in the observer writes a marker's state back.
+    """
+    if not _is_id(marker_id):
+        raise ValueError(f"not a marker id: {marker_id!r}")
+    return _conditional_update(MARK_BAD, {"id": marker_id}, f"marker {marker_id} becoming bad")
+
+
+def record_rollback_marker(service: str, target_id: int, from_id: int) -> int:
+    """Insert Phoenix's own marker for a rollback to `target_id` from `from_id`; return its id.
+
+    Under the same advisory lock the API takes when it records a marker, so the marker it
+    replaces is the service's newest one. Raises MarkerStoreError when nothing was inserted.
+    """
+    if not _is_id(target_id) or not _is_id(from_id):
+        raise ValueError("a rollback marker needs two marker ids")
+    pool = _pool_or_raise("the rollback marker was not recorded")
+    try:
+        with pool.connection() as conn:
+            conn.execute(LOCK_SERVICE_MARKERS, {"lock_key": f"markers:{service}"})
+            rows = conn.execute(
+                INSERT_ROLLBACK_MARKER, {"service": service, "target": target_id, "from_id": from_id}
+            ).fetchall()
+            conn.commit()
+    except Exception as exc:  # noqa: BLE001
+        raise MarkerStoreError(f"the rollback marker was not recorded: {type(exc).__name__}") from exc
+    if len(rows) != 1:
+        raise MarkerStoreError(f"the rollback marker was not recorded: marker {target_id} was not found for {service}")
+    return rows[0][0]
+
+
+# A config rollback records the state it leaves: the marker it rolled back from (image and git
+# reference unchanged, because a config rollback redeploys nothing) with the one restored key
+# put back from the target's snapshot. The value is taken by the database from the target's
+# own row, so it never passes through Python and no caller can supply one.
+INSERT_CONFIG_ROLLBACK_MARKER = """
+INSERT INTO markers (service, image, git_ref, config, replaces_id, rolled_back_from_id)
+SELECT f.service, f.image, f.git_ref,
+    COALESCE(f.config, '{}'::jsonb) || jsonb_build_object(%(key)s::text, t.config -> %(key)s),
+    (SELECT id FROM markers WHERE service = %(service)s ORDER BY recorded_at DESC, id DESC LIMIT 1),
+    %(from_id)s
+FROM markers f, markers t
+WHERE f.id = %(from_id)s AND f.service = %(service)s
+  AND t.id = %(target)s AND t.service = %(service)s AND t.config ? %(key)s
+RETURNING id
+"""
+
+
+def record_config_rollback_marker(service: str, key: str, target_id: int, from_id: int) -> int:
+    """Insert Phoenix's own marker for a config rollback of `key` to `target_id` from `from_id`; return its id.
+
+    Raises MarkerStoreError when nothing was inserted (including a target snapshot that does not hold `key`).
+    """
+    if not _is_id(target_id) or not _is_id(from_id):
+        raise ValueError("a rollback marker needs two marker ids")
+    if not isinstance(key, str) or not key:
+        raise ValueError("a config rollback marker needs the key that was restored")
+    pool = _pool_or_raise("the rollback marker was not recorded")
+    try:
+        with pool.connection() as conn:
+            conn.execute(LOCK_SERVICE_MARKERS, {"lock_key": f"markers:{service}"})
+            rows = conn.execute(
+                INSERT_CONFIG_ROLLBACK_MARKER,
+                {"service": service, "key": key, "target": target_id, "from_id": from_id},
+            ).fetchall()
+            conn.commit()
+    except Exception as exc:  # noqa: BLE001
+        raise MarkerStoreError(f"the rollback marker was not recorded: {type(exc).__name__}") from exc
+    if len(rows) != 1:
+        raise MarkerStoreError(
+            f"the rollback marker was not recorded: marker {target_id} holds no {key} for {service}"
+        )
+    return rows[0][0]
 
 
 def soak_mark_good(marker_id: int) -> bool:

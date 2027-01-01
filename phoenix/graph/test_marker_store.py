@@ -49,9 +49,10 @@ class _Pool:
         return _Conn()
 
 
-def _row(marker_id, minutes_before_onset, image="shop/orders:v2", git_ref="abc", config=None, state="unverified", replaces=None):
+def _row(marker_id, minutes_before_onset, image="shop/orders:v2", git_ref="abc", config=None, state="unverified", replaces=None,
+         rolled_back_from=None):
     return (marker_id, "orders", image, git_ref, config or {}, state,
-            ONSET - timedelta(minutes=minutes_before_onset), replaces)
+            ONSET - timedelta(minutes=minutes_before_onset), replaces, rolled_back_from)
 
 
 @pytest.fixture
@@ -69,7 +70,7 @@ def test_markers_come_back_in_the_shape_the_observer_reads(pool):
     assert markers[0] == {
         "id": 5, "service": "orders", "timestamp": (ONSET - timedelta(minutes=3)).isoformat(),
         "image_tag": "shop/orders:v2", "git_commit": "abc", "config": {"POOL_SIZE": "20"},
-        "state": "unverified", "previous_marker": 4,
+        "state": "unverified", "previous_marker": 4, "rolled_back_from": None,
     }
     assert markers[1]["git_commit"] == "unknown" and markers[1]["state"] == "good"
     assert markers[1]["previous_marker"] is None

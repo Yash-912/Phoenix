@@ -47,7 +47,7 @@ could suffice. Later elements are fallbacks on retry, and there are none yet.
 from dataclasses import dataclass
 
 from phoenix.graph.config_rollback_target import resolve_config_rollback_target
-from phoenix.graph.rollback_target import resolve_rollback_target
+from phoenix.graph.rollback_target import RollbackRefusal, resolve_rollback_target, running_image_of
 from phoenix.graph.state import AgentState
 from phoenix.graph.verification import config_health_field
 from phoenix.registry import UnknownServiceError
@@ -127,6 +127,9 @@ class ActionPlan:
     check: str | None
     reasoning: str
     args: tuple[str, ...] = ()
+    # Set when the policy refused an action it would otherwise have taken and the run must
+    # escalate, not just report that no action applies. It is the audit event type.
+    escalation: str | None = None
 
 
 def plan_action(state: AgentState) -> ActionPlan:
@@ -161,6 +164,18 @@ def plan_action(state: AgentState) -> ActionPlan:
 
     if action in TIER_2_ACTIONS:
         target = _resolve_tier_2_target(action, state.service_name)
+        if isinstance(target, RollbackRefusal):
+            return ActionPlan(
+                available=False,
+                action=None,
+                container=None,
+                check=None,
+                reasoning=(
+                    f"top hypothesis is {category}, which maps to {action}, but the rollback was refused "
+                    f"({target.code}): {target.reason}; refusing rather than guessing a target"
+                ),
+                escalation=f"rollback_refused_{target.code}",
+            )
         if target is None:
             return ActionPlan(
                 available=False,
@@ -188,8 +203,7 @@ def plan_action(state: AgentState) -> ActionPlan:
 
 
 def _resolve_tier_2_target(action: str, service_name: str):
-    """The target this Tier 2 action would restore, or None if there is nothing
-    safe to do.
+    """The target this Tier 2 action would restore, or a RollbackRefusal saying why nothing is safe.
 
     One seam for both actions rather than one each, because plan_action's
     Tier-2 branch is itself one piece of code: it resolves whichever target the
@@ -199,13 +213,15 @@ def _resolve_tier_2_target(action: str, service_name: str):
     deployment history.
     """
     if action == "rollback_deployment":
-        return resolve_rollback_target(
-            service_name, running_version=_read_running_version(service_name)
-        )
+        return resolve_rollback_target(service_name, _read_running_image(service_name))
     if action == "rollback_config":
         key = _config_key(service_name)
         if key is None:
-            return None
+            return RollbackRefusal(
+                "no_single_config_key",
+                f"{service_name} does not list exactly one config key in phoenix.yaml, so which key to restore "
+                f"(and which value to confirm afterwards) is not known",
+            )
         running_value = _read_running_config_value(service_name, key)
         return resolve_config_rollback_target(service_name, key, running_value=running_value)
     return None
@@ -224,18 +240,16 @@ def _config_key(service_name: str) -> str | None:
         return None
 
 
-def _read_running_version(service_name: str) -> str | None:
-    """The live app.version label, read from the container -- or None.
+def _read_running_image(service_name: str) -> str | None:
+    """The image the service's container is running, read through the read-only view -- or None.
 
-    Fetched rather than assumed so the already-rolled-back case is detected:
-    once the known-good version is serving, stale evidence of the bad one would otherwise justify a second
-    rollback of a healthy service.
+    Fetched rather than assumed: the rollback target is only trusted when this matches the
+    newest marker, and an unreadable image is a refusal, never a guess.
     """
-    container = get_container_state(service_name)
-    if isinstance(container, dict) and container.get("status") != "error":
-        labels = (container.get("Config") or {}).get("Labels") or {}
-        return labels.get("app.version")
-    return None
+    try:
+        return running_image_of(get_container_state(service_name))
+    except Exception:  # noqa: BLE001 - an unreadable image is a refusal
+        return None
 
 
 def _read_running_config_value(service_name: str, key: str) -> str | None:
@@ -258,25 +272,14 @@ def _tier_2_args(action: str, target) -> tuple[str, ...]:
     """The dispatch args this target implies, keyed to rollback_config/
     rollback_deployment's own signatures in remediation_tool.py."""
     if action == "rollback_deployment":
-        return (target.version, target.from_marker or "")
+        return (str(target.marker_id), str(target.from_marker_id))
     if action == "rollback_config":
-        return (target.key, target.value, target.from_marker or "")
+        # The key and two marker ids, never the value: it is read from the snapshot when acting.
+        return (target.key, str(target.marker_id), str(target.from_marker_id))
     return ()
 
 
 def _tier_2_refusal_reason(action: str, category: str, service_name: str) -> str:
     """Why plan_action refused this Tier 2 action, named precisely enough to
     read in the audit trail without the code behind it."""
-    if action == "rollback_deployment":
-        return (
-            f"top hypothesis is {category}, which maps to {action}, but deployment "
-            f"history for {service_name} offers no known-good artifact to "
-            f"restore; refusing rather than guessing a version"
-        )
-    if action == "rollback_config":
-        return (
-            f"top hypothesis is {category}, which maps to {action}, but there is no "
-            f"known-good value to restore for {service_name}, or it already reports "
-            f"one; refusing rather than guessing a value"
-        )
     return f"top hypothesis is {category}, which maps to {action}, but no target could be resolved"
