@@ -170,7 +170,7 @@ def test_the_image_carries_every_module_main_imports_and_the_page():
     from pathlib import Path
 
     dockerfile = (Path(main.__file__).parent / "Dockerfile").read_text()
-    for name in ("main.py", "db.py", "schemas.py", "incident_trace.py", "redact.py", "COPY dashboard ./dashboard"):
+    for name in ("main.py", "db.py", "schemas.py", "incident_trace.py", "redact.py", "COPY phoenix/api/dashboard ./dashboard"):
         assert name in dockerfile
 
 

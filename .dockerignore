@@ -1,0 +1,24 @@
+# The build context of the API, the watcher and the actuator is the repository root.
+# Secrets, tests, caches, your config and the old lab stay out of every image.
+.git
+.env
+.env.*
+!.env.example
+phoenix.yaml
+.venv
+venv
+.claude
+.worktrees
+.phoenix_worktrees
+**/__pycache__
+**/test_*.py
+**/conftest.py
+# Not a test: the Tier 3 test runner, which the watcher imports.
+!phoenix/tools/test_runner_tool.py
+# The API's own test page and canned data (phoenix/api/.dockerignore covers a build from that folder).
+phoenix/api/dashboard/test
+phoenix/api/fixtures
+examples
+chaos
+docs
+observability
