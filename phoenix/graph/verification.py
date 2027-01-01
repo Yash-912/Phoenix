@@ -26,10 +26,10 @@ service's own /health endpoint reports "ok" in both artifacts, because a release
 that rejects every order is still a perfectly live process. A check that trusted
 it would grade the broken release healthy and the rollback as having changed
 nothing. So the deploy check asks two things liveness cannot: is the running
-container the artifact we meant to restore, and does the business endpoint work.
+container the artifact we meant to restore (its image reference), and does the business endpoint work.
 
 **Both are required, because either alone is forgeable by accident.** The
-container label says which image is running; the HTTP response says the process
+container's image reference says which image is running; the HTTP response says the process
 inside it behaves correctly. If only the label were checked, a redeploy that
 started the right tag but wedged before serving would pass. If only behaviour
 were checked, a healthy service that happened to recover on its own would pass
@@ -41,6 +41,7 @@ surface: verification adds a new kind of question without adding a new tool.
 """
 
 from phoenix.graph import scoring
+from phoenix.graph.rollback_target import running_image_of
 from phoenix.registry import UnknownServiceError
 from phoenix.tools import observer_config
 from phoenix.tools.docker_tool import get_container_state
@@ -334,12 +335,11 @@ def _read_deploy(service_name: str) -> dict:
     if not isinstance(state, dict) or state.get("status") == "error":
         return {"status": "error", "error": "the container state could not be read"}
 
-    labels = (state.get("Config") or {}).get("Labels") or {}
-    running_version = labels.get("app.version")
+    running_version = running_image_of(state)
     if not running_version:
         return {
             "status": "error",
-            "error": "the running container carries no app.version label, so its identity is unknown",
+            "error": "the running container reports no image reference, so its identity is unknown",
         }
 
     return {

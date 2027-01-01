@@ -23,4 +23,5 @@ export const api = {
   audit: (id) => get(`/incidents/${encodeURIComponent(id)}/audit`),
   pending: () => get("/approvals"),
   ignored: () => get("/alerts/ignored"),
+  markers: () => get("/markers"),
 };

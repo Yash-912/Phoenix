@@ -290,3 +290,45 @@ def list_markers(service: str, limit: int) -> list[dict]:
     """The service's markers, newest first."""
     with pool.connection() as conn:
         return _rows(conn, LIST_MARKERS, {"service": service, "limit": limit})
+
+
+# --- the approver's override -------------------------------------------------
+# One of the few statements that sets a marker good (the soak rule and the baseline, in
+# phoenix/graph/marker_store.py, are the others). It is conditional on the marker still being
+# unverified, in the statement itself, so a bad marker or one that is already good matches no
+# row and is never touched. Who did it and when are written in the same statement.
+
+MARK_MARKER_GOOD = """
+UPDATE markers SET state = 'good', overridden_by = %(approver)s, overridden_at = now()
+WHERE id = %(id)s AND state = 'unverified'
+RETURNING id, service, state, overridden_by, overridden_at;
+"""
+
+MARKER_CURRENT_STATE = "SELECT state FROM markers WHERE id = %(id)s;"
+
+LIST_ALL_MARKERS = """
+SELECT id, service, image, git_ref, state, soak_result, recorded_at, overridden_by, overridden_at
+FROM markers ORDER BY recorded_at DESC, id DESC LIMIT %(limit)s;
+"""
+
+
+def mark_marker_good(marker_id: int, approver: str) -> tuple[str, dict | None]:
+    """Mark one unverified marker good, recorded under the approver's name.
+
+    Returns (outcome, detail): 'marked' (detail is the row), 'not_found', or
+    'not_unverified' (detail holds the state that blocked it, bad or good).
+    """
+    with pool.connection() as conn:
+        rows = _rows(conn, MARK_MARKER_GOOD, {"id": marker_id, "approver": approver})
+        if rows:
+            return "marked", rows[0]
+        current = conn.execute(MARKER_CURRENT_STATE, {"id": marker_id}).fetchone()
+    if current is None:
+        return "not_found", None
+    return "not_unverified", {"state": current[0]}
+
+
+def list_all_markers(limit: int) -> list[dict]:
+    """Every service's markers, newest first, for the dashboard."""
+    with pool.connection() as conn:
+        return _rows(conn, LIST_ALL_MARKERS, {"limit": limit})

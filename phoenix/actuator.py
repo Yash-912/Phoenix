@@ -30,6 +30,8 @@ Nothing is ever raised to the caller; a refusal is an `ok=False` outcome.
 from __future__ import annotations
 
 import uuid
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Callable, Iterable, Mapping, Protocol
@@ -65,6 +67,34 @@ class Driver(Protocol):
     def redeploy(self, service: str, marker_id: str) -> Any: ...
     def set_config(self, service: str, key: str, value: str) -> Any: ...
     def keep(self, service: str, marker_id: str) -> Any: ...
+
+
+@dataclass(frozen=True)
+class CallContext:
+    """What a driver may need to know about the call it is carrying out."""
+
+    incident_id: int
+    action_id: str
+    requested_at: str
+
+
+# Set by the Actuator for exactly the duration of the one driver call, so a driver
+# that needs the incident (the webhook) can read it without the Driver protocol's
+# signatures changing. A driver called outside an Actuator call sees None.
+_call: ContextVar[CallContext | None] = ContextVar("actuator_call", default=None)
+
+
+@contextmanager
+def call_context(context: CallContext):
+    token = _call.set(context)
+    try:
+        yield
+    finally:
+        _call.reset(token)
+
+
+def current_call() -> CallContext | None:
+    return _call.get()
 
 
 class AuditStore(Protocol):
@@ -109,10 +139,15 @@ def _unimplemented(name: str) -> Callable[[ActuatorSettings], Driver]:
     return lambda _settings: _UnimplementedDriver(name)
 
 
-# Tickets 14 (builtin) and 15 (webhook) replace these entries with real drivers.
+def _webhook(settings: ActuatorSettings) -> Driver:
+    from phoenix.webhook_driver import WebhookDriver
+
+    return WebhookDriver(settings)
+
+
 DRIVER_FACTORIES: dict[str, Callable[[ActuatorSettings], Driver]] = {
     "builtin": build_builtin_driver,
-    "webhook": _unimplemented("webhook"),
+    "webhook": _webhook,
 }
 
 
@@ -203,10 +238,11 @@ class Actuator:
         if refusal is not None:
             return ActionOutcome(False, operation, service, error=refusal)
         action_id = uuid.uuid4().hex
+        started_at = self._clock().isoformat()
         try:
             self._audit.append(incident_id, STARTED, {
                 "action_id": action_id, "operation": operation, "service": service,
-                "requested_at": self._clock().isoformat(), **extra,
+                "requested_at": started_at, **extra,
             })
         except Exception as exc:  # noqa: BLE001 - no trail, no action
             return ActionOutcome(False, operation, service, action_id,
@@ -214,7 +250,8 @@ class Actuator:
 
         error, result = None, None
         try:
-            result = call()
+            with call_context(CallContext(incident_id, action_id, started_at)):
+                result = call()
             if isinstance(result, Mapping) and (result.get("ok") is False or result.get("status") == "error"):
                 error = str(result.get("error") or "the driver reported failure")
         except Exception as exc:  # noqa: BLE001 - one attempt, recorded, never retried here

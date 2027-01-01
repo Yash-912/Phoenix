@@ -39,6 +39,17 @@ class ApprovalDecision(BaseModel):
     channel: Literal["api", "dashboard", "slack"] = "api"
 
 
+class MarkGood(BaseModel):
+    """An approver's request to mark one marker good. The name must be on the approver list.
+
+    Nothing else can be sent: the marker is in the path and the new state is not a choice.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    approver: str = Field(min_length=1, max_length=200)
+
+
 class AlertmanagerAlert(BaseModel):
     status: str
     labels: dict[str, str]

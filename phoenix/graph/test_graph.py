@@ -21,7 +21,7 @@ os.environ.setdefault("LLM_MODEL", "test-model")
 import pytest
 from langgraph.graph import END
 
-from phoenix.graph import graph, nodes, verification
+from phoenix.graph import graph, marker_store, nodes, verification
 from phoenix.graph import remediation_dispatch as dispatch
 from phoenix.graph import remediation_policy
 from phoenix.graph.llm_client import HypothesisDecision, ToolCallDecision
@@ -441,7 +441,17 @@ def _v18_evidence_payloads(history: list[dict] | None = None) -> dict:
     }
 
 
-def _deploy_run(monkeypatch, *, running_version="v18", history=None) -> list[dict]:
+GOOD_IMAGE = "agentic/checkout-service:v17"
+BAD_IMAGE = "agentic/checkout-service:v18"
+
+
+def _marker(marker_id: int, image: str, state: str = "unverified", rolled_back_from=None) -> dict:
+    return {"id": marker_id, "service": SERVICE, "timestamp": f"2026-10-02T08:0{marker_id}:00+00:00",
+            "image_tag": image, "git_commit": "abc", "config": {}, "state": state,
+            "previous_marker": None, "rolled_back_from": rolled_back_from}
+
+
+def _deploy_run(monkeypatch, *, running_image=BAD_IMAGE, history=None, markers=None) -> list[dict]:
     """Drive the compiled graph over real v18 evidence, stubbing only the
     mutation and the HTTP probe.
 
@@ -485,23 +495,20 @@ def _deploy_run(monkeypatch, *, running_version="v18", history=None) -> list[dic
     # answers: a lab left on v17 makes the already-restored guard fire against a
     # run that is supposed to be about v18, which is a confusing way to fail.
     monkeypatch.setattr(remediation_policy, "get_container_state",
-                        lambda name: {"Config": {"Labels": {"app.version": running_version}}})
-    monkeypatch.setattr(
-        "phoenix.graph.rollback_target.get_recent_deployments",
-        lambda service, limit=10: {
-            "status": "ok",
-            "deployments": payloads["get_recent_deployments"]["deployments"]},
-    )
+                        lambda name: {"Config": {"Image": running_image}})
+    history_of_markers = markers if markers is not None else [_marker(1, GOOD_IMAGE, "good"), _marker(2, BAD_IMAGE)]
+    monkeypatch.setattr(marker_store, "recent_markers",
+                        lambda service, limit=10: list(reversed(history_of_markers)))
     monkeypatch.setitem(
         dispatch.TIER_2_DISPATCH, "rollback_deployment",
         lambda service, *args: rolled_back.append({"service": service, "args": args})
-        or {"status": "ok", "to_version": args[0], "image_digest": "sha256:abc"},
+        or {"status": "ok", "to_version": GOOD_IMAGE},
     )
     monkeypatch.setattr(
         verification, "run_check",
         lambda category, service_name, before, action_at, expect_version=None:
             ("pass", {"check": category, "expected_version": expect_version,
-                      "running_version": running_version}),
+                      "running_version": GOOD_IMAGE}),
     )
     monkeypatch.setattr(nodes.time, "sleep", lambda seconds: None)
     return rolled_back
@@ -517,10 +524,9 @@ def test_a_confident_deploy_finding_rolls_back_to_the_version_before_the_inciden
     assert final["confidence"] >= final["confidence_threshold"], final["confidence"]
     assert final["planned_action"]["action"] == "rollback_deployment"
     assert final["planned_action"]["check"] == "deploy"
-    # v17, and the v18 marker being undone. Hand-derived from the fixture rather
-    # than read back out of the resolver that produced it.
-    assert rolled_back == [{"service": SERVICE,
-                            "args": ("v17", "2026-10-02T08:00:00+00:00")}]
+    # Marker 1 (the good one) restored, marker 2 (the suspect) undone. Hand-derived from
+    # the fixture rather than read back out of the resolver that produced it.
+    assert rolled_back == [{"service": SERVICE, "args": ("1", "2")}]
     assert final["verification_result"]["outcome"] == "pass"
     assert final["status"] == "resolved"
 
@@ -533,17 +539,14 @@ def test_a_deploy_rollback_is_checked_against_the_version_it_restored(monkeypatc
 
     final = _final(graph.build_graph().invoke(_state(token_budget=100000, max_iterations=5, policy_mode="autonomous_lab")))
 
-    assert final["verification_result"]["detail"]["expected_version"] == "v17"
+    assert final["verification_result"]["detail"]["expected_version"] == GOOD_IMAGE
     assert final["status"] == "resolved"
 
 
-def test_a_deploy_run_with_nothing_safe_to_restore_takes_no_action(monkeypatch):
-    """The honest outcome is a refusal, not a rollback to an arbitrary tag."""
-    only_the_bad_release = [
-        {"service": SERVICE, "timestamp": "2026-10-02T08:00:00+00:00",
-         "image_tag": "v18", "config": {"regression": True}},
-    ]
-    rolled_back = _deploy_run(monkeypatch, history=only_the_bad_release)
+def test_a_deploy_run_with_nothing_safe_to_restore_escalates_and_takes_no_action(monkeypatch):
+    """The honest outcome is an escalation, not a rollback to an arbitrary image."""
+    only_the_bad_release = [_marker(1, BAD_IMAGE)]
+    rolled_back = _deploy_run(monkeypatch, markers=only_the_bad_release)
     monkeypatch.setitem(
         dispatch.TIER_2_DISPATCH, "rollback_deployment",
         lambda *a: pytest.fail("no safe target existed, so nothing may be deployed"),
@@ -552,25 +555,59 @@ def test_a_deploy_run_with_nothing_safe_to_restore_takes_no_action(monkeypatch):
     final = _final(graph.build_graph().invoke(_state(token_budget=100000, max_iterations=5)))
 
     assert rolled_back == []
-    assert final["status"] == "action_unavailable"
+    assert final["status"] == "escalated"
+    assert "no good marker older than marker 1" in final["escalation_reason"]
     assert final["remediation_attempts"] == 0
     assert final.get("verification_result") is None
 
 
-def test_a_service_already_serving_the_good_artifact_is_not_rolled_back_again(monkeypatch):
-    """Scoring keys on the version appearing in labels and logs, so the stale v18
-    evidence still clears the threshold after a successful rollback. Without this
-    guard a converged run keeps reverting a healthy service on later iterations."""
-    rolled_back = _deploy_run(monkeypatch, running_version="v17")
+def test_a_deploy_run_whose_running_image_is_not_the_newest_marker_is_refused_and_escalated(monkeypatch):
+    """Stale history: the container runs an image no marker names. Nothing is rolled back."""
+    rolled_back = _deploy_run(monkeypatch, running_image="agentic/checkout-service:hotfix")
     monkeypatch.setitem(
         dispatch.TIER_2_DISPATCH, "rollback_deployment",
-        lambda *a: pytest.fail("the service is already serving v17; reverting again would break it"),
+        lambda *a: pytest.fail("the history is stale, so nothing may be deployed"),
     )
 
-    final = _final(graph.build_graph().invoke(_state(token_budget=100000, max_iterations=5)))
+    final = _final(graph.build_graph().invoke(_state(token_budget=100000, max_iterations=5, policy_mode="autonomous_lab")))
+
+    assert rolled_back == []
+    assert final["status"] == "escalated"
+    assert "agentic/checkout-service:hotfix" in final["escalation_reason"]
+    assert final["remediation_attempts"] == 0
+
+
+def test_a_service_already_rolled_back_by_phoenix_is_not_rolled_back_again(monkeypatch):
+    """Scoring keys on the bad release appearing in labels and logs, so the stale evidence
+    still clears the threshold after a successful rollback. The newest marker being
+    Phoenix's own rollback is what stops a converged run reverting a healthy service."""
+    rolled_back = _deploy_run(
+        monkeypatch, running_image=GOOD_IMAGE,
+        markers=[_marker(1, GOOD_IMAGE, "good"), _marker(2, BAD_IMAGE, "bad"),
+                 _marker(3, GOOD_IMAGE, rolled_back_from=2)])
+    monkeypatch.setitem(
+        dispatch.TIER_2_DISPATCH, "rollback_deployment",
+        lambda *a: pytest.fail("the service is already rolled back; reverting again would break it"),
+    )
+
+    final = _final(graph.build_graph().invoke(_state(token_budget=100000, max_iterations=5, policy_mode="autonomous_lab")))
 
     assert rolled_back == []
     assert final["remediation_attempts"] == 0
+    assert final["status"] == "escalated"
+
+
+def test_a_marker_rolled_back_from_is_never_the_target_even_when_it_is_the_newest_good_one(monkeypatch):
+    """Marker 2 is the newest good marker older than the suspect (3) -- but it is marked bad,
+    as a marker Phoenix rolled back from is, so the target is marker 1."""
+    rolled_back = _deploy_run(
+        monkeypatch, running_image=BAD_IMAGE,
+        markers=[_marker(1, GOOD_IMAGE, "good"), _marker(2, "agentic/checkout-service:v19", "bad"), _marker(3, BAD_IMAGE)])
+
+    final = _final(graph.build_graph().invoke(_state(token_budget=100000, max_iterations=5, policy_mode="autonomous_lab")))
+
+    assert rolled_back == [{"service": SERVICE, "args": ("1", "3")}]
+    assert final["status"] == "resolved"
 
 
 def test_a_guarded_run_with_a_deploy_finding_takes_no_action(monkeypatch):
@@ -715,16 +752,18 @@ def _config_run(monkeypatch, *, running_value="1", history=None) -> list[dict]:
         remediation_policy, "inspect_health",
         lambda name: {"app": {"status": "ok", "db_pool_size": running_value}},
     )
+    # The target comes from the service's markers: a good one holding 10, then the regression.
     monkeypatch.setattr(
-        "phoenix.graph.config_rollback_target.get_recent_deployments",
-        lambda service, limit=10: {
-            "status": "ok",
-            "deployments": payloads["get_recent_deployments"]["deployments"]},
+        marker_store, "recent_markers",
+        lambda service, limit=10: [
+            {**_marker(2, "same"), "config": {"DB_POOL_SIZE": "1"}},
+            {**_marker(1, "same", "good"), "config": {"DB_POOL_SIZE": "10"}},
+        ],
     )
     monkeypatch.setitem(
         dispatch.TIER_2_DISPATCH, "rollback_config",
         lambda service, *args: rolled_back.append({"service": service, "args": args})
-        or {"status": "ok", "to_value": args[1]},
+        or {"status": "ok", "to_value": "10"},
     )
     monkeypatch.setattr(
         verification, "run_check",
@@ -750,14 +789,14 @@ def test_a_confident_config_finding_rolls_back_to_the_known_good_pool_size(monke
     assert final["planned_action"]["action"] == "rollback_config"
     assert final["planned_action"]["check"] == "config"
     assert rolled_back == [{"service": AUTH_SERVICE,
-                            "args": ("DB_POOL_SIZE", "10", "2026-10-02T08:00:00+00:00")}]
+                            "args": ("DB_POOL_SIZE", "1", "2")}]
     assert final["verification_result"]["outcome"] == "pass"
     assert final["status"] == "resolved"
 
 
-def test_a_config_run_with_no_configurable_key_for_the_service_takes_no_action(monkeypatch):
-    """A service with no declared key is as valid a refusal as history offering
-    nothing safe -- this run targets checkout-service, which has none."""
+def test_a_config_run_with_no_configurable_key_for_the_service_escalates_and_takes_no_action(monkeypatch):
+    """A service with no declared key cannot say which key to restore, so the run
+    escalates rather than quietly ending -- this run targets checkout-service, which has none."""
     rolled_back = _config_run(monkeypatch)
     monkeypatch.setitem(
         dispatch.TIER_2_DISPATCH, "rollback_config",
@@ -769,8 +808,54 @@ def test_a_config_run_with_no_configurable_key_for_the_service_takes_no_action(m
     )
 
     assert rolled_back == []
-    assert final["status"] == "action_unavailable"
+    assert final["status"] == "escalated"
+    assert "no_single_config_key" in final["escalation_reason"]
     assert final["remediation_attempts"] == 0
+
+
+def test_a_config_run_with_no_good_snapshot_escalates_and_takes_no_action(monkeypatch):
+    rolled_back = _config_run(monkeypatch)
+    monkeypatch.setattr(
+        marker_store, "recent_markers",
+        lambda service, limit=10: [
+            {**_marker(2, "same"), "config": {"DB_POOL_SIZE": "1"}},
+            {**_marker(1, "same"), "config": {"DB_POOL_SIZE": "10"}},  # unverified: never a target
+        ],
+    )
+    monkeypatch.setitem(
+        dispatch.TIER_2_DISPATCH, "rollback_config",
+        lambda *a: pytest.fail("no good snapshot exists"),
+    )
+
+    final = _final(
+        graph.build_graph().invoke(AgentState(incident_id=1, service_name=AUTH_SERVICE, token_budget=100000,
+                                              max_iterations=5, policy_mode="autonomous_lab"))
+    )
+
+    assert rolled_back == []
+    assert final["status"] == "escalated"
+    assert "no_target" in final["escalation_reason"]
+    assert final["remediation_attempts"] == 0
+
+
+def test_a_config_finding_about_an_unlisted_key_never_reaches_a_rollback(monkeypatch):
+    """The hypothesis may say whatever it likes about a secret; only the listed key is ever planned."""
+    rolled_back = _config_run(monkeypatch)
+    monkeypatch.setattr(
+        marker_store, "recent_markers",
+        lambda service, limit=10: [
+            {**_marker(2, "same"), "config": {"DB_POOL_SIZE": "1", "DB_PASSWORD": "rotated"}},
+            {**_marker(1, "same", "good"), "config": {"DB_POOL_SIZE": "10", "DB_PASSWORD": "old"}},
+        ],
+    )
+
+    final = _final(
+        graph.build_graph().invoke(AgentState(incident_id=1, service_name=AUTH_SERVICE, token_budget=100000,
+                                              max_iterations=5, policy_mode="autonomous_lab"))
+    )
+
+    assert [call["args"][0] for call in rolled_back] == ["DB_POOL_SIZE"]
+    assert "DB_PASSWORD" not in repr(final["planned_action"])
 
 
 def test_a_service_already_reporting_the_good_pool_size_is_not_rolled_back_again(monkeypatch):

@@ -14,7 +14,7 @@ import incident_trace
 import intake
 from phoenix import keep_on_record
 from phoenix.config import load_or_exit
-from schemas import AlertmanagerWebhookPayload, ApprovalDecision, DeploymentRecord
+from schemas import AlertmanagerWebhookPayload, ApprovalDecision, DeploymentRecord, MarkGood
 
 
 @asynccontextmanager
@@ -153,6 +153,21 @@ def _approver_list() -> frozenset[str]:
     return frozenset(name.strip() for name in raw.split(",") if name.strip())
 
 
+def _require_approver(authorization: str | None, approver: str) -> None:
+    """The one gate for everything an approver may do: the approval token, then the approver list.
+
+    With no token configured it refuses everything (503). Approving an action and marking a
+    marker good both pass through here, so they cannot drift apart.
+    """
+    token = os.environ.get("PHOENIX_APPROVAL_TOKEN", "")
+    if not token:
+        raise HTTPException(status_code=503, detail="approvals are disabled: PHOENIX_APPROVAL_TOKEN is not set")
+    if not authorization or not hmac.compare_digest(authorization.encode(), f"Bearer {token}".encode()):
+        raise HTTPException(status_code=401, detail="missing or wrong approval token")
+    if approver not in _approver_list():
+        raise HTTPException(status_code=403, detail="that identity is not on the approver list")
+
+
 @app.post("/approvals/{approval_id}/decision")
 def decide_approval(
     approval_id: int,
@@ -171,13 +186,7 @@ def decide_approval(
     an escalation when it resumes. Nothing in this endpoint can approve an expired
     request.
     """
-    token = os.environ.get("PHOENIX_APPROVAL_TOKEN", "")
-    if not token:
-        raise HTTPException(status_code=503, detail="approvals are disabled: PHOENIX_APPROVAL_TOKEN is not set")
-    if not authorization or not hmac.compare_digest(authorization.encode(), f"Bearer {token}".encode()):
-        raise HTTPException(status_code=401, detail="missing or wrong approval token")
-    if body.approver not in _approver_list():
-        raise HTTPException(status_code=403, detail="that identity is not on the approver list")
+    _require_approver(authorization, body.approver)
 
     status = "approved" if body.decision == "approve" else "denied"
     outcome, detail = db.decide_approval(approval_id, status, body.approver, body.channel)
@@ -264,6 +273,45 @@ def list_deployments(service: str, limit: int = Query(default=50, ge=1, le=500))
     if _service_settings(app, service) is None:
         raise HTTPException(status_code=404, detail=f"unknown service {service!r}")
     return {"service": service, "markers": [_marker_view(row) for row in _read(db.list_markers, service, limit)]}
+
+
+@app.get("/markers")
+def list_markers_overview(limit: int = Query(default=200, ge=1, le=500)):
+    """Every service's markers, newest first, with each one's state. A read, open like the others."""
+    rows = _read(db.list_all_markers, limit)
+    return {"markers": [{
+        "id": r["id"], "service": r["service"], "image": r["image"], "git_ref": r["git_ref"],
+        "state": r["state"], "soak_result": r["soak_result"], "recorded_at": r["recorded_at"],
+        "overridden_by": r["overridden_by"], "overridden_at": r["overridden_at"],
+    } for r in rows]}
+
+
+@app.post("/markers/{marker_id}/mark-good")
+def mark_marker_good(
+    body: MarkGood,
+    marker_id: int = PathParam(ge=1, le=MAX_BIGINT),
+    authorization: str | None = Header(default=None),
+):
+    """An approver marks an unverified marker good by hand, recorded under their name and the time.
+
+    The same gate as an approval: the approval token, then the approver list. A marker that
+    is bad, or already good, is refused (409) and nothing is written: the UPDATE itself is
+    conditional on the marker still being unverified, so a bad marker can never be overridden.
+    """
+    _require_approver(authorization, body.approver)
+    try:
+        outcome, detail = db.mark_marker_good(marker_id, body.approver)
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail=f"database unavailable: {type(exc).__name__}") from exc
+    if outcome == "marked":
+        return {"id": detail["id"], "service": detail["service"], "state": detail["state"],
+                "overridden_by": detail["overridden_by"], "overridden_at": detail["overridden_at"]}
+    if outcome == "not_found":
+        raise HTTPException(status_code=404, detail=f"no marker {marker_id}")
+    raise HTTPException(
+        status_code=409,
+        detail={"state": detail["state"], "result": f"refused: the marker is {detail['state']}, and only an unverified marker can be marked good"},
+    )
 
 
 # The page is plain files, served from the same origin as the API. Mounted last so it
