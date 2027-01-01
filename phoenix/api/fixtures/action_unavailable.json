@@ -2,7 +2,7 @@
   "_provenance": "Shaped from the Gate 0 run dumps, not exported from a database. Row shapes follow phoenix/db/init/001-008 and the detail objects follow the graph's record_audit calls. Reasoning text is copied from real runs where a run had it; evidence rows, hypothesis rows and detail objects were composed to match the code because the dumps do not hold them.",
   "incident": {
     "id": 41,
-    "service_name": "checkout-service",
+    "service_name": "cart-service",
     "alertname": "HighLatency",
     "severity": "high",
     "status": "active",
@@ -17,10 +17,10 @@
       "source": "query_prometheus",
       "iteration": 1,
       "collected_at": "2026-10-30T20:00:24+00:00",
-      "summary": "checkout-service p95 latency 2.4s",
+      "summary": "cart-service p95 latency 2.4s",
       "raw_data": {
         "status": "ok",
-        "service": "checkout-service",
+        "service": "cart-service",
         "latest_p95_seconds": 2.4
       }
     },
@@ -30,7 +30,7 @@
       "source": "get_container_state",
       "iteration": 1,
       "collected_at": "2026-10-30T20:00:48+00:00",
-      "summary": "checkout-service running, disk usage 97% on /var/lib/data",
+      "summary": "cart-service running, disk usage 97% on /var/lib/data",
       "raw_data": {
         "status": "ok",
         "state": "running",
@@ -152,21 +152,21 @@
         "category": "disk_pressure",
         "remediation_attempts": 0
       },
-      "reasoning_text": "no allowed action maps to disk_pressure on checkout-service; Phoenix will not guess one"
+      "reasoning_text": "no allowed action maps to disk_pressure on cart-service; Phoenix will not guess one"
     }
   ],
   "approvals": [],
   "memory": {
     "incident_id": 41,
-    "service_name": "checkout-service",
+    "service_name": "cart-service",
     "root_cause_category": "disk_pressure",
     "status": "action_unavailable",
     "record": {
       "incident_id": 41,
-      "service": "checkout-service",
+      "service": "cart-service",
       "status": "action_unavailable",
       "symptoms": [
-        "checkout-service p95 latency 2.4s"
+        "cart-service p95 latency 2.4s"
       ],
       "root_cause": {
         "category": "disk_pressure",

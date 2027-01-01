@@ -75,7 +75,7 @@ def test_the_audit_layer_returns_the_raw_rows_in_order(client):
 def test_the_pending_queue_holds_only_requests_still_open(client):
     approvals = client.get("/approvals").json()["approvals"]
     assert [a["id"] for a in approvals] == [15]
-    assert approvals[0]["incident_id"] == 39 and approvals[0]["service_name"] == "auth-service"
+    assert approvals[0]["incident_id"] == 39 and approvals[0]["service_name"] == "passport-service"
 
 
 def test_the_pending_queue_refuses_other_statuses(client):
@@ -149,14 +149,14 @@ def test_incident_rows_reads_the_six_tables_and_returns_none_for_no_incident(mon
         def execute(self, sql, params=None):
             seen.append(sql)
             if sql == db.TRACE_INCIDENT:
-                return Cursor(["id", "service_name"], [(5, "auth-service")] if params["id"] == 5 else [])
+                return Cursor(["id", "service_name"], [(5, "passport-service")] if params["id"] == 5 else [])
             return Cursor(["id"], [(1,)])
 
     monkeypatch.setattr(db.pool, "connection", lambda: FakeConn())
     assert db.incident_rows(404) is None
     assert seen == [db.TRACE_INCIDENT]
     rows = db.incident_rows(5)
-    assert rows["incident"] == {"id": 5, "service_name": "auth-service"}
+    assert rows["incident"] == {"id": 5, "service_name": "passport-service"}
     assert set(rows) == {"incident", "evidence", "hypotheses", "audit", "approvals", "memory"}
     assert rows["memory"] == {"id": 1}
 

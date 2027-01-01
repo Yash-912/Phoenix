@@ -11,8 +11,8 @@ import pytest
 from phoenix.graph import approvals
 
 NOW = datetime(2026, 10, 17, 12, 0, tzinfo=timezone.utc)
-ROW = (7, 1, "1:rollback_deployment:checkout-service:1:0", "pending", "rollback_deployment",
-       "checkout-service", ["v17", "2026-10-02T08:00:00+00:00"], 2, NOW, NOW, None, None, None)
+ROW = (7, 1, "1:rollback_deployment:cart-service:1:0", "pending", "rollback_deployment",
+       "cart-service", ["r41", "2026-10-02T08:00:00+00:00"], 2, NOW, NOW, None, None, None)
 
 
 class _Cursor:
@@ -66,12 +66,12 @@ def _use_pool(monkeypatch, conn):
 def _request(**overrides):
     kwargs = dict(
         incident_id=1,
-        request_key="1:rollback_deployment:checkout-service:1:0",
+        request_key="1:rollback_deployment:cart-service:1:0",
         action="rollback_deployment",
-        container="checkout-service",
-        args=("v17", "2026-10-02T08:00:00+00:00"),
+        container="cart-service",
+        args=("r41", "2026-10-02T08:00:00+00:00"),
         tier=2,
-        incident_summary="deploy: the v18 rollout broke it",
+        incident_summary="deploy: the r42 rollout broke it",
         plan_reasoning="top hypothesis is deploy",
         evidence=[{"source": "loki", "iteration": 1, "summary": "panics"}],
         ttl_seconds=900,
@@ -88,7 +88,7 @@ def test_a_new_request_is_inserted_and_returned_as_a_row(monkeypatch):
 
     assert row["id"] == 7
     assert row["status"] == "pending"
-    assert row["args"] == ["v17", "2026-10-02T08:00:00+00:00"]
+    assert row["args"] == ["r41", "2026-10-02T08:00:00+00:00"]
     assert conn.commits == 1
     sql, params = conn.executed[0]
     assert "ON CONFLICT (request_key) DO NOTHING" in sql

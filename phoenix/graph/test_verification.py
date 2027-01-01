@@ -6,7 +6,7 @@ import pytest
 from phoenix.graph import verification
 from phoenix.tools.observer_fakes import observe
 
-SERVICE = "checkout-service"
+SERVICE = "cart-service"
 
 BEFORE_BYTES = 900_000_000
 MEMORY_PROMQL = "process_resident_memory_bytes"
@@ -19,8 +19,8 @@ STARTED_AFTER = "2026-09-30T10:00:30Z"
 def _the_services_these_tests_name_are_configured(monkeypatch, tmp_path):
     """Verification takes its job, business URL and config key from phoenix.yaml, so each service named here is listed."""
     observe(monkeypatch, tmp_path, [
-        {"name": SERVICE, "business_url": "http://localhost:8001/checkout"},
-        {"name": "auth-service", "config_keys": ["DB_POOL_SIZE"]},
+        {"name": SERVICE, "business_url": "http://localhost:7101/checkout"},
+        {"name": "passport-service", "config_keys": ["DB_POOL_SIZE"]},
     ])
 
 
@@ -521,7 +521,7 @@ def test_a_container_that_is_not_running_does_not_verify(monkeypatch):
 # exists to avoid.
 
 
-def _deploy_container(version: str | None = "v17", digest: str = "sha256:abc") -> dict:
+def _deploy_container(version: str | None = "r41", digest: str = "sha256:abc") -> dict:
     """A container whose creating image reference is `version` (Config.Image), the identity the check reads."""
     config = {"Image": version} if version else {}
     return {
@@ -532,11 +532,11 @@ def _deploy_container(version: str | None = "v17", digest: str = "sha256:abc") -
 
 
 def _endpoint(status_code: int = 200, body: str = '{"order_id":"demo-order-1"}') -> dict:
-    return {"status": "ok", "url": "http://localhost:8001/checkout", "http_status": status_code,
+    return {"status": "ok", "url": "http://localhost:7101/checkout", "http_status": status_code,
             "body": body, "serving": status_code < 500}
 
 
-def _deploy_probes(monkeypatch, version="v17", endpoint=None, digest="sha256:abc") -> None:
+def _deploy_probes(monkeypatch, version="r41", endpoint=None, digest="sha256:abc") -> None:
     monkeypatch.setattr(verification, "get_container_state", lambda name: _deploy_container(version, digest))
     monkeypatch.setattr(
         verification, "_probe_business_endpoint",
@@ -547,29 +547,29 @@ def _deploy_probes(monkeypatch, version="v17", endpoint=None, digest="sha256:abc
 def test_a_rollback_verifies_when_the_artifact_is_replaced_and_the_endpoint_serves(monkeypatch):
     _deploy_probes(monkeypatch)
 
-    outcome, detail = verification.run_check("deploy", SERVICE, {}, ACTION_AT, "v17")
+    outcome, detail = verification.run_check("deploy", SERVICE, {}, ACTION_AT, "r41")
 
     assert outcome == "pass"
-    assert detail["running_version"] == "v17"
+    assert detail["running_version"] == "r41"
     assert detail["image_digest"] == "sha256:abc"
 
 
 def test_a_container_still_running_the_bad_release_does_not_verify(monkeypatch):
     """The failure a fake verification would miss: identity unchanged."""
-    _deploy_probes(monkeypatch, version="v18")
+    _deploy_probes(monkeypatch, version="r42")
 
-    outcome, detail = verification.run_check("deploy", SERVICE, {}, ACTION_AT, "v17")
+    outcome, detail = verification.run_check("deploy", SERVICE, {}, ACTION_AT, "r41")
 
     assert outcome == "fail"
-    assert "v18" in detail["reason"]
+    assert "r42" in detail["reason"]
     assert "not replaced" in detail["reason"]
 
 
 def test_the_right_artifact_that_still_rejects_traffic_does_not_verify(monkeypatch):
-    """Identity alone is not recovery: v17 could be up but wedged."""
-    _deploy_probes(monkeypatch, version="v17", endpoint=_endpoint(500, "checkout unavailable (v17)"))
+    """Identity alone is not recovery: r41 could be up but wedged."""
+    _deploy_probes(monkeypatch, version="r41", endpoint=_endpoint(500, "checkout unavailable (r41)"))
 
-    outcome, detail = verification.run_check("deploy", SERVICE, {}, ACTION_AT, "v17")
+    outcome, detail = verification.run_check("deploy", SERVICE, {}, ACTION_AT, "r41")
 
     assert outcome == "fail"
     assert "still rejects" in detail["reason"]
@@ -579,7 +579,7 @@ def test_a_container_with_no_image_reference_is_unreadable_rather_than_a_pass(mo
     """No identity means no basis for calling it recovered."""
     _deploy_probes(monkeypatch, version=None)
 
-    outcome, detail = verification.run_check("deploy", SERVICE, {}, ACTION_AT, "v17")
+    outcome, detail = verification.run_check("deploy", SERVICE, {}, ACTION_AT, "r41")
 
     assert outcome == "inconclusive"
     assert "image" in detail["reason"]
@@ -600,21 +600,21 @@ def test_an_unreachable_container_is_inconclusive_not_a_failure(monkeypatch):
         lambda name: {"status": "error", "error": "connection refused"},
     )
 
-    outcome, _ = verification.run_check("deploy", SERVICE, {}, ACTION_AT, "v17")
+    outcome, _ = verification.run_check("deploy", SERVICE, {}, ACTION_AT, "r41")
 
     assert outcome == "inconclusive"
 
 
 def test_the_deploy_check_never_reads_the_health_endpoint(monkeypatch):
-    """/health is green in v18, so consulting it would pass a broken release."""
+    """/health is green in r42, so consulting it would pass a broken release."""
 
     def forbidden(name):
         raise AssertionError("a deploy check must not trust /health")
 
     monkeypatch.setattr(verification, "inspect_health", forbidden)
-    _deploy_probes(monkeypatch, version="v18")
+    _deploy_probes(monkeypatch, version="r42")
 
-    outcome, _ = verification.run_check("deploy", SERVICE, {}, ACTION_AT, "v17")
+    outcome, _ = verification.run_check("deploy", SERVICE, {}, ACTION_AT, "r41")
 
     assert outcome == "fail"
 
@@ -625,7 +625,7 @@ def test_a_500_is_recorded_as_evidence_rather_than_raised(monkeypatch):
 
     class Response:
         status_code = 500
-        text = "checkout unavailable (v18)"
+        text = "checkout unavailable (r42)"
 
     monkeypatch.setattr(verification.time, "sleep", lambda s: None)
 
@@ -639,8 +639,8 @@ def test_a_500_is_recorded_as_evidence_rather_than_raised(monkeypatch):
 
     assert result["http_status"] == 500
     assert result["serving"] is False
-    assert "v18" in result["body"]
-    assert seen == ["http://localhost:8001/checkout"]
+    assert "r42" in result["body"]
+    assert seen == ["http://localhost:7101/checkout"]
 
 
 def test_an_unreachable_endpoint_is_retried_then_reported_unreadable(monkeypatch):
@@ -677,7 +677,7 @@ def test_a_service_with_no_known_business_endpoint_is_refused_not_guessed(monkey
 # --- config: a rollback_config result is verified by the service's own report
 
 
-AUTH_SERVICE = "auth-service"
+PASSPORT_SERVICE = "passport-service"
 
 
 def _auth_health(pool_size: str | None = "10", status: str = "ok") -> dict:
@@ -690,7 +690,7 @@ def _auth_health(pool_size: str | None = "10", status: str = "ok") -> dict:
 def test_a_config_rollback_verifies_when_the_service_reports_the_restored_value(monkeypatch):
     monkeypatch.setattr(verification, "inspect_health", lambda name: _auth_health("10"))
 
-    outcome, detail = verification.run_check("config", AUTH_SERVICE, {}, ACTION_AT, "10")
+    outcome, detail = verification.run_check("config", PASSPORT_SERVICE, {}, ACTION_AT, "10")
 
     assert outcome == "pass"
     assert detail["key"] == "DB_POOL_SIZE"
@@ -700,7 +700,7 @@ def test_a_config_rollback_verifies_when_the_service_reports_the_restored_value(
 def test_a_service_still_reporting_the_regressed_value_does_not_verify(monkeypatch):
     monkeypatch.setattr(verification, "inspect_health", lambda name: _auth_health("1"))
 
-    outcome, detail = verification.run_check("config", AUTH_SERVICE, {}, ACTION_AT, "10")
+    outcome, detail = verification.run_check("config", PASSPORT_SERVICE, {}, ACTION_AT, "10")
 
     assert outcome == "fail"
     assert "1" in detail["reason"]
@@ -710,7 +710,7 @@ def test_a_service_still_reporting_the_regressed_value_does_not_verify(monkeypat
 def test_a_config_check_with_no_recorded_target_cannot_verify(monkeypatch):
     monkeypatch.setattr(verification, "inspect_health", lambda name: _auth_health("10"))
 
-    outcome, detail = verification.run_check("config", AUTH_SERVICE, {}, ACTION_AT, None)
+    outcome, detail = verification.run_check("config", PASSPORT_SERVICE, {}, ACTION_AT, None)
 
     assert outcome == "inconclusive"
     assert "no target value" in detail["reason"]
@@ -719,7 +719,7 @@ def test_a_config_check_with_no_recorded_target_cannot_verify(monkeypatch):
 def test_an_unreachable_health_probe_is_inconclusive_for_a_config_check(monkeypatch):
     monkeypatch.setattr(verification, "inspect_health", lambda name: _auth_health(status="error"))
 
-    outcome, _ = verification.run_check("config", AUTH_SERVICE, {}, ACTION_AT, "10")
+    outcome, _ = verification.run_check("config", PASSPORT_SERVICE, {}, ACTION_AT, "10")
 
     assert outcome == "inconclusive"
 
@@ -727,7 +727,7 @@ def test_an_unreachable_health_probe_is_inconclusive_for_a_config_check(monkeypa
 def test_a_health_response_missing_the_pool_field_is_inconclusive_not_a_pass(monkeypatch):
     monkeypatch.setattr(verification, "inspect_health", lambda name: _auth_health(pool_size=None))
 
-    outcome, _ = verification.run_check("config", AUTH_SERVICE, {}, ACTION_AT, "10")
+    outcome, _ = verification.run_check("config", PASSPORT_SERVICE, {}, ACTION_AT, "10")
 
     assert outcome == "inconclusive"
 

@@ -55,7 +55,7 @@ def test_open_pull_request_reports_the_real_gh_failure(monkeypatch, sample_scope
 # --- recognising a PR that already carries this change ----------------------------------
 
 
-def _diff(path="services/payment-service/app.py", removed="    cur.execute(slow)", added="    cur.execute(fast)",
+def _diff(path="services/ledger-service/app.py", removed="    cur.execute(slow)", added="    cur.execute(fast)",
           index="1a2b3c4..5d6e7f8", hunk="@@ -40,7 +40,7 @@ def charge():"):
     return (
         f"diff --git a/{path} b/{path}\nindex {index} 100644\n--- a/{path}\n+++ b/{path}\n"
@@ -80,7 +80,7 @@ def test_a_different_changed_line_is_a_different_fingerprint():
 
 
 def test_the_same_lines_in_a_different_file_are_a_different_fingerprint():
-    assert github_tool.diff_fingerprint(_diff()) != github_tool.diff_fingerprint(_diff(path="services/auth-service/app.py"))
+    assert github_tool.diff_fingerprint(_diff()) != github_tool.diff_fingerprint(_diff(path="services/passport-service/app.py"))
 
 
 def test_a_diff_with_no_changed_lines_has_no_fingerprint():
@@ -107,7 +107,7 @@ def _gh(monkeypatch, listing, diffs, calls=None):
     monkeypatch.setattr(subprocess, "run", fake_run)
 
 
-def _pr(number, title="[Phoenix Tier 3] incident #7: fix services/payment-service/app.py"):
+def _pr(number, title="[Phoenix Tier 3] incident #7: fix services/ledger-service/app.py"):
     return {"number": number, "url": f"https://github.com/x/y/pull/{number}", "title": title, "headRefName": f"phoenix/b{number}"}
 
 

@@ -19,11 +19,11 @@ ONSET = datetime(2026, 10, 5, 19, 9, 25, tzinfo=timezone.utc)
 @pytest.fixture(autouse=True)
 def _the_incidents_service_is_configured(monkeypatch, tmp_path):
     """Replay maps a query's job back to a configured service, so the fixtures' service has to be one."""
-    observe(monkeypatch, tmp_path, [{"name": "payment-service"}, {"name": "billing", "prometheus_job": "billing-prod"}])
+    observe(monkeypatch, tmp_path, [{"name": "ledger-service"}, {"name": "billing", "prometheus_job": "billing-prod"}])
 
 
 def _incident(**fields) -> dict:
-    return {"id": 94, "service_name": "payment-service", "alertname": "HighErrorRate",
+    return {"id": 94, "service_name": "ledger-service", "alertname": "HighErrorRate",
             "first_seen_at": ONSET, **fields}
 
 
@@ -34,7 +34,7 @@ def _row(source: str, summary: str, raw: dict, minutes_after_onset: float = 1.0)
 
 def _marker(minutes_before_onset: float, **fields) -> dict:
     when = ONSET - timedelta(minutes=minutes_before_onset)
-    return {"service": "payment-service", "timestamp": when.isoformat(), "rolled_back_from": None,
+    return {"service": "ledger-service", "timestamp": when.isoformat(), "rolled_back_from": None,
             "git_commit": "x", **fields}
 
 
@@ -42,11 +42,11 @@ SLOW_ON = {"image_tag": "slow-query", "git_commit": "slow-join", "config": {"slo
 HEALTHY = {"image_tag": "healthy", "git_commit": "indexed", "config": {"slow_query": False}}
 
 # What the run stored for the deployment read: an annotation computed by the code of the day.
-STORED_DEPLOYMENTS = _row("get_recent_deployments", "get_recent_deployments({'service_name': 'payment-service'})", {
-    "status": "ok", "service": "payment-service",
+STORED_DEPLOYMENTS = _row("get_recent_deployments", "get_recent_deployments({'service_name': 'ledger-service'})", {
+    "status": "ok", "service": "ledger-service",
     "deployments": [{**_marker(26, **SLOW_ON), "correlation": "before_incident", "in_window": True}],
 })
-LATENCY_READ = _row("query_prometheus", "query_prometheus({'promql': 'http_request_duration_seconds_bucket{job=\"payment-service\"}'})",
+LATENCY_READ = _row("query_prometheus", "query_prometheus({'promql': 'http_request_duration_seconds_bucket{job=\"ledger-service\"}'})",
                     {"status": "success", "data": {"result": []}})
 HYPOTHESES = [{"description": "a slow query", "score": 0.75, "created_at": ONSET + timedelta(minutes=2),
                "score_breakdown": {"category": "slow_query"}}]
@@ -117,7 +117,7 @@ def test_a_stale_measure_the_run_stored_is_replaced_not_trusted():
 
 
 def test_a_prometheus_read_of_something_else_is_left_exactly_as_stored():
-    other = _row("query_prometheus", "query_prometheus({'promql': 'up{job=\"payment-service\"}'})",
+    other = _row("query_prometheus", "query_prometheus({'promql': 'up{job=\"ledger-service\"}'})",
                  {"status": "success", "data": {"result": []}})
     asked = []
 
@@ -247,5 +247,5 @@ def test_the_replay_reads_each_services_history_from_the_markers_table(monkeypat
 
     replay.main(["--offline"])
 
-    assert asked == [("payment-service", 1000)]
+    assert asked == [("ledger-service", 1000)]
     assert seen and seen[0][0]["image_tag"] == "slow-query"

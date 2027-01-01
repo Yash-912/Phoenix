@@ -1,4 +1,4 @@
-"""Payment service: payment processing with idempotency.
+"""Ledger service: payment processing with idempotency.
 
 Chaos targets: slow query (Scenario 2), ambiguous blip (Scenario 5).
 
@@ -21,7 +21,7 @@ import psycopg2
 from fastapi import FastAPI, HTTPException
 from prometheus_fastapi_instrumentator import Instrumentator
 
-app = FastAPI(title="Payment Service")
+app = FastAPI(title="Ledger Service")
 
 CHAOS_ENABLED = os.environ.get("CHAOS_ENABLED", "false").lower() == "true"
 DATABASE_URL = os.environ.get("DATABASE_URL")
@@ -35,7 +35,7 @@ BLIP_UNTIL = 0.0
 
 logger = logging.getLogger("payment")
 
-# Same fix demo-checkout needed: uvicorn configures its own loggers and leaves
+# Same fix demo-basket needed: uvicorn configures its own loggers and leaves
 # the root logger alone, so without this a logger.error() call goes out through
 # a bare "%(message)s" with no severity anywhere in the line, and the ordinary
 # way of finding errors -- grep for ERROR, or a LogQL error filter -- finds
@@ -188,7 +188,7 @@ def chaos_crash():
 # with no bucket above 1s, histogram_quantile(0.95, ...) can never report
 # anything above exactly 1.0 once p95 exceeds it (Prometheus returns the
 # unbounded last bucket's lower edge rather than extrapolating), which makes
-# observability/prometheus/alert.rules.yml's HighLatency alert structurally
+# the HighLatency alert rule structurally
 # unable to fire no matter how slow the real query regression gets. This adds
 # resolution, not a new signal -- it does not touch SLOW_QUERY or either query
 # implementation.

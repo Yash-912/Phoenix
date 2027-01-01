@@ -33,7 +33,7 @@ def _inspect(monkeypatch, payload):
 def test_env_values_are_dropped_and_names_kept(monkeypatch):
     state = _inspect(monkeypatch, {
         "State": {"Status": "running"},
-        "Config": {"Env": ["DB_PASSWORD=hunter2", "CHAOS_ENABLED=true", "EMPTY=", "BARE"], "Labels": {"app.version": "v17"}},
+        "Config": {"Env": ["DB_PASSWORD=hunter2", "CHAOS_ENABLED=true", "EMPTY=", "BARE"], "Labels": {"app.version": "r41"}},
     })
 
     assert state["Config"]["Env"] == ["DB_PASSWORD", "CHAOS_ENABLED", "EMPTY", "BARE"]
@@ -44,12 +44,12 @@ def test_the_rest_of_the_inspect_payload_is_untouched(monkeypatch):
     state = _inspect(monkeypatch, {
         "State": {"Status": "running", "StartedAt": "2026-01-01T00:00:00Z"},
         "Image": "sha256:abc",
-        "Config": {"Env": ["A=1"], "Labels": {"app.version": "v17"}},
+        "Config": {"Env": ["A=1"], "Labels": {"app.version": "r41"}},
     })
 
     assert state["State"]["StartedAt"] == "2026-01-01T00:00:00Z"
     assert state["Image"] == "sha256:abc"
-    assert state["Config"]["Labels"] == {"app.version": "v17"}
+    assert state["Config"]["Labels"] == {"app.version": "r41"}
 
 
 def test_a_payload_with_no_config_or_env_is_returned_as_is(monkeypatch):

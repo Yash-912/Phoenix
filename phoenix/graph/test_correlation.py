@@ -21,7 +21,7 @@ DEPLOYED_AT = datetime(2026, 10, 2, 8, 0, 0, tzinfo=timezone.utc)
 
 def _marker(offset_seconds: float = 0) -> dict:
     when = (DEPLOYED_AT + timedelta(seconds=offset_seconds)).isoformat()
-    return {"service": "checkout-service", "timestamp": when, "image_tag": "v18"}
+    return {"service": "cart-service", "timestamp": when, "image_tag": "r42"}
 
 
 def _incident(offset_seconds: float) -> datetime:
@@ -76,7 +76,7 @@ def test_an_unknown_incident_time_is_a_gap_rather_than_a_negative_finding():
 
 
 def test_an_unreadable_deploy_time_is_named_rather_than_silently_dropped():
-    result = correlate({"timestamp": "not a time", "image_tag": "v18"}, _incident(0))
+    result = correlate({"timestamp": "not a time", "image_tag": "r42"}, _incident(0))
 
     assert result["correlation"] == "deploy_time_unreadable"
     assert result["in_window"] is False
@@ -87,7 +87,7 @@ def test_the_original_marker_survives_annotation():
     marker = _marker()
     result = correlate(marker, _incident(60))
 
-    assert result["image_tag"] == "v18"
+    assert result["image_tag"] == "r42"
     assert result["timestamp"] == marker["timestamp"]
 
 

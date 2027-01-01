@@ -13,19 +13,19 @@ DASHBOARD = "https://phoenix.example.com"
 APPROVAL = {
     "id": 7,
     "incident_id": 12,
-    "service_name": "checkout-service",
+    "service_name": "cart-service",
     "action": "rollback_deployment",
-    "container": "checkout-service",
-    "args": ["v17"],
+    "container": "cart-service",
+    "args": ["r41"],
     "tier": 2,
     "status": "pending",
-    "incident_summary": "bad_deploy: checkout-service v18 raised the 5xx rate right after it shipped",
+    "incident_summary": "bad_deploy: cart-service r42 raised the 5xx rate right after it shipped",
     "plan_reasoning": "ignored here",
     "evidence": [
         {"source": "prometheus", "iteration": 1, "summary": "5xx rate rose from 0.1% to 31%"},
         {"source": "loki", "iteration": 1, "summary": "KeyError in checkout handler"},
-        {"source": "deploy_history", "iteration": 2, "summary": "v18 deployed 4 minutes before onset"},
-        {"source": "git", "iteration": 2, "summary": "v18 changed the cart total calculation"},
+        {"source": "deploy_history", "iteration": 2, "summary": "r42 deployed 4 minutes before onset"},
+        {"source": "git", "iteration": 2, "summary": "r42 changed the cart total calculation"},
     ],
     "expires_at": "2026-11-01T12:15:00+00:00",
 }
@@ -57,21 +57,21 @@ def test_the_message_names_the_action_the_target_the_incident_and_the_tier():
     message = messages.pending_message(APPROVAL, DASHBOARD)
 
     header = _blocks(message, "header")[0]["text"]["text"]
-    assert header == "Approval needed: rollback_deployment on checkout-service"
+    assert header == "Approval needed: rollback_deployment on cart-service"
     body = _text_of(message)
-    assert "#12" in body and "checkout-service" in body
+    assert "#12" in body and "cart-service" in body
     assert "Tier" in body and "2" in body
-    assert "v17" in body
-    assert message["text"] == "Approval needed: rollback_deployment on checkout-service (incident #12)"
+    assert "r41" in body
+    assert message["text"] == "Approval needed: rollback_deployment on cart-service (incident #12)"
 
 
 def test_the_message_carries_the_diagnosis_and_the_three_most_recent_evidence_lines():
     body = _text_of(messages.pending_message(APPROVAL, DASHBOARD))
 
-    assert "bad_deploy: checkout-service v18 raised the 5xx rate" in body
+    assert "bad_deploy: cart-service r42 raised the 5xx rate" in body
     assert "KeyError in checkout handler" in body
-    assert "v18 deployed 4 minutes before onset" in body
-    assert "v18 changed the cart total calculation" in body
+    assert "r42 deployed 4 minutes before onset" in body
+    assert "r42 changed the cart total calculation" in body
     assert "5xx rate rose from 0.1% to 31%" not in body
 
 
@@ -217,7 +217,7 @@ def test_a_settled_message_keeps_what_the_person_decided_on():
     kept = [block for block in original if block["type"] != "actions"]
     assert settled["blocks"][: len(kept)] == kept
     body = _text_of(settled)
-    assert "bad_deploy: checkout-service v18" in body
+    assert "bad_deploy: cart-service r42" in body
     assert "<https://phoenix.example.com/dashboard/#/incidents/12|" in body
 
 

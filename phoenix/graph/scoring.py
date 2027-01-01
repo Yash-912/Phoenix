@@ -55,7 +55,7 @@ CATEGORY_KEYWORDS: dict[str, list[str]] = {
     # ambiguous blip at the restart threshold. Whether 5xx is present now is
     # measured by symptom.py and checked before and after any restart.
     "overload": ["latency", "slow", "p95", "highlatency", "cpu", "memory", "overload"],
-    "deploy": ["deploy", "version", "release", "image", "v18", "v17", "rollout"],
+    "deploy": ["deploy", "version", "release", "image", "rollout"],
     "config": ["config", "pool", "timeout", "connection", "env var", "setting"],
     "network": ["network", "connection refused", "dns", "unreachable", "timeout"],
     # Specific enough to separate a query regression from generic "overload":
@@ -224,7 +224,7 @@ def _in_scope_view(payload):
     annotated with how it relates to this incident's start. A marker the tool
     itself measured as too far before, or after, the incident is history, not
     evidence of a cause; its tag and config still carry category keywords
-    ("slow-query", "v18"), and scoring them would let a deployment from days ago
+    ("slow-query", a release tag), and scoring them would let a deployment from days ago
     support a diagnosis of an incident it had nothing to do with. Dropping it
     here, from the text that is matched, leaves the tool's output untouched.
     """
@@ -261,8 +261,29 @@ def _blob(evidence_item: dict) -> str:
     return "\n".join(values).lower()
 
 
-def _supports(blob: str, category: str) -> bool:
-    keywords = CATEGORY_KEYWORDS.get(category, [])
+def _deployed_tags(usable: list[dict]) -> list[str]:
+    """The release tags the deployment markers in this evidence recorded, lowercased.
+
+    A tag is the user's own string, so no list of tags can be written into Phoenix. The markers
+    the deployment tool returned name them instead, and a deploy hypothesis is supported by the
+    running container, the logs or the health answer carrying a tag a recorded deployment put
+    there. Markers ruled out by time are left out, as they are from the matched text.
+    """
+    tags = []
+    for item in usable:
+        if item.get("source") != SOURCE_DEPLOYMENTS:
+            continue
+        deployments = _in_scope_view(item.get("raw_data")).get("deployments") if isinstance(item.get("raw_data"), dict) else None
+        for marker in deployments if isinstance(deployments, list) else []:
+            image = marker.get("image_tag") if isinstance(marker, dict) else None
+            tag = str(image).rsplit(":", 1)[-1].strip().lower() if image else ""
+            if len(tag) >= 2 and tag not in tags:
+                tags.append(tag)
+    return tags
+
+
+def _supports(blob: str, category: str, extra_keywords: list[str] = ()) -> bool:
+    keywords = [*CATEGORY_KEYWORDS.get(category, []), *(extra_keywords if category == "deploy" else [])]
     if not keywords:
         return False
     return any(kw in blob for kw in keywords)
@@ -323,8 +344,9 @@ def score_hypothesis(evidence: list[dict], hypothesis: Hypothesis) -> tuple[floa
         if src in blobs_by_source:
             blobs_by_source[src].append(_blob(item))
 
+    tags = _deployed_tags(usable)
     signals = {
-        src: 1 if any(_supports(b, hypothesis.category) for b in blobs) else 0
+        src: 1 if any(_supports(b, hypothesis.category, tags) for b in blobs) else 0
         for src, blobs in blobs_by_source.items()
     }
 

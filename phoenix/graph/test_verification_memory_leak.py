@@ -8,19 +8,19 @@ from phoenix.tools.observer_fakes import observe
 
 @pytest.fixture(autouse=True)
 def _the_service_is_configured(monkeypatch, tmp_path):
-    observe(monkeypatch, tmp_path, [{"name": "worker-service"}])
+    observe(monkeypatch, tmp_path, [{"name": "courier-service"}])
 
 
 def test_memory_leak_reads_the_memory_signal(monkeypatch):
     monkeypatch.setattr(verification, "_read_memory", lambda service: {"bytes": 1.0, "slope": 0.0})
 
-    assert verification.read_signal("memory_leak", "worker-service") == {"bytes": 1.0, "slope": 0.0}
+    assert verification.read_signal("memory_leak", "courier-service") == {"bytes": 1.0, "slope": 0.0}
 
 
 def test_memory_leak_passes_when_the_working_set_dropped_and_is_flat(monkeypatch):
     monkeypatch.setattr(verification, "_read_memory", lambda service: {"bytes": 100.0, "slope": 0.0})
 
-    outcome, _detail = verification.run_check("memory_leak", "worker-service", {"bytes": 1000.0}, None)
+    outcome, _detail = verification.run_check("memory_leak", "courier-service", {"bytes": 1000.0}, None)
 
     assert outcome == verification.OUTCOME_PASS
 
@@ -28,13 +28,13 @@ def test_memory_leak_passes_when_the_working_set_dropped_and_is_flat(monkeypatch
 def test_memory_leak_fails_when_the_working_set_did_not_drop(monkeypatch):
     monkeypatch.setattr(verification, "_read_memory", lambda service: {"bytes": 900.0, "slope": 0.0})
 
-    outcome, _detail = verification.run_check("memory_leak", "worker-service", {"bytes": 1000.0}, None)
+    outcome, _detail = verification.run_check("memory_leak", "courier-service", {"bytes": 1000.0}, None)
 
     assert outcome == verification.OUTCOME_FAIL
 
 
 def test_a_category_with_no_check_is_still_inconclusive_never_a_pass():
-    outcome, _detail = verification.run_check("slow_query", "payment-service", {}, None)
+    outcome, _detail = verification.run_check("slow_query", "ledger-service", {}, None)
 
     assert outcome == verification.OUTCOME_INCONCLUSIVE
 
@@ -75,8 +75,8 @@ def test_no_action_time_falls_back_to_the_default_window():
 
 
 def test_the_promql_uses_the_post_action_window_when_given():
-    assert "[40s]" in verification._slope_promql("worker-service", 40)
-    assert "[5m]" in verification._slope_promql("worker-service")
+    assert "[40s]" in verification._slope_promql("courier-service", 40)
+    assert "[5m]" in verification._slope_promql("courier-service")
 
 
 def test_allocator_noise_over_a_post_action_window_is_not_a_leak():

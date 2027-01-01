@@ -29,13 +29,13 @@ from phoenix.graph.schemas import DiagnoserOutput, Hypothesis
 from phoenix.graph.state import AgentState
 from phoenix.tools.observer_fakes import observe
 
-SERVICE = "checkout-service"
+SERVICE = "cart-service"
 
 
 @pytest.fixture(autouse=True)
 def _the_services_these_tests_name_are_configured(monkeypatch, tmp_path):
-    """The policy takes a config key from phoenix.yaml: auth-service lists one, checkout-service none."""
-    observe(monkeypatch, tmp_path, [{"name": SERVICE}, {"name": "auth-service", "config_keys": ["DB_POOL_SIZE"]}])
+    """The policy takes a config key from phoenix.yaml: passport-service lists one, cart-service none."""
+    observe(monkeypatch, tmp_path, [{"name": SERVICE}, {"name": "passport-service", "config_keys": ["DB_POOL_SIZE"]}])
 
 SERVICE_DOWN = {"status": "success", "text": "ServiceDown firing, up==0"}
 PANIC = {"status": "success", "text": "panic: index out of range, process exit 1"}
@@ -229,7 +229,7 @@ def test_the_compiled_graph_ends_a_confident_run_with_no_escalation(monkeypatch)
         return ToolCallDecision(
             [
                 {"name": "query_prometheus", "arguments": {"promql": "up == 0"}},
-                {"name": "query_loki", "arguments": {"logql": '{container="checkout-service"}'}},
+                {"name": "query_loki", "arguments": {"logql": '{container="cart-service"}'}},
             ],
             1,
         )
@@ -266,7 +266,7 @@ def test_the_compiled_graph_returns_to_the_observer_when_the_router_loops_back(m
         return ToolCallDecision(
             [
                 {"name": "query_prometheus", "arguments": {"promql": "up == 0"}},
-                {"name": "query_loki", "arguments": {"logql": '{container="checkout-service"}'}},
+                {"name": "query_loki", "arguments": {"logql": '{container="cart-service"}'}},
             ],
             1,
         )
@@ -304,7 +304,7 @@ def test_the_compiled_graph_returns_to_the_observer_when_the_router_loops_back(m
 # verifier with nothing to check. Neither is visible until the nodes are joined
 # by real edges.
 
-DEPLOY_ROLLOUT = {"status": "success", "text": "image checkout:v18, rollout complete"}
+DEPLOY_ROLLOUT = {"status": "success", "text": "image checkout:r42, rollout complete"}
 PROBE_FAILING = {"status": "success", "text": "readiness probe failing, cpu at 98%"}
 
 
@@ -351,7 +351,7 @@ def _confident_deploy(monkeypatch):
     def fake_hypotheses(service_name, evidence_so_far):
         return HypothesisDecision(
             DiagnoserOutput(
-                hypotheses=[Hypothesis(description="the v18 rollout broke it", category="deploy")]
+                hypotheses=[Hypothesis(description="the r42 rollout broke it", category="deploy")]
             ),
             1,
         )
@@ -384,29 +384,29 @@ def test_a_confident_crash_run_restarts_once_and_ends_resolved(monkeypatch):
 # clear the threshold, so it never reached the remediator and escalated for being
 # inconclusive. That gap is closed, and closed by making the deployment real
 # rather than by changing the scorer. The fixtures below are the payloads the
-# tools return for a genuine v18 rollout.
+# tools return for a genuine r42 rollout.
 
 
 def _v18_evidence_payloads(history: list[dict] | None = None) -> dict:
-    """What the read-only tools return for a genuine v18 rollout.
+    """What the read-only tools return for a genuine r42 rollout.
 
     Phase 3's fixtures for this scenario were two summary strings, and neither
-    carried anything scoring could weigh. "image checkout:v18, rollout complete"
+    carried anything scoring could weigh. "image checkout:r42, rollout complete"
     is a single keyword hit against a 0.15 deploy weight and a 0.75 threshold,
     which is why the scenario could not reach the remediator at all.
 
     These are the real payload shapes: the container carries app.version because
-    the deployer labelled it, the log line names v18 because a release build
+    the deployer labelled it, the log line names r42 because a release build
     prints which build raised the error, and the history holds the rollout that
     put it there. Scoring weighs that at 0.95 on its own, with no scoring change.
     """
     rollout = [
         {"service": SERVICE, "timestamp": "2026-10-02T08:00:00+00:00",
-         "image_tag": "v18", "git_commit": "bad-v18",
+         "image_tag": "r42", "git_commit": "bad-r42",
          "config": {"regression": True}, "deployed_by": "chaos/deploy_bad_v18.py",
          "correlation": "before_incident", "delta_seconds": -30.0, "in_window": True},
         {"service": SERVICE, "timestamp": "2026-10-01T08:00:00+00:00",
-         "image_tag": "v17", "git_commit": "good-v17",
+         "image_tag": "r41", "git_commit": "good-r41",
          "config": {"regression": False}, "deployed_by": "chaos/deploy_bad_v18.py --reset",
          "correlation": "before_incident", "delta_seconds": -86430.0, "in_window": False},
     ]
@@ -414,13 +414,13 @@ def _v18_evidence_payloads(history: list[dict] | None = None) -> dict:
         "get_container_state": {
             "Image": "sha256:2432102350f3",
             "State": {"Status": "running", "StartedAt": "2026-10-02T08:00:00.000000000Z"},
-            "Config": {"Image": "agentic/checkout-service:v18",
-                       "Labels": {"app.version": "v18"}},
+            "Config": {"Image": "agentic/cart-service:r42",
+                       "Labels": {"app.version": "r42"}},
         },
         "query_loki": {
             "status": "ok",
             "data": {"result": [
-                {"line": "2026-10-02 08:00:03 ERROR checkout-service v18 "
+                {"line": "2026-10-02 08:00:03 ERROR cart-service r42 "
                          "order rejected: inventory reservation expired"}]},
         },
         "query_prometheus": {
@@ -431,7 +431,7 @@ def _v18_evidence_payloads(history: list[dict] | None = None) -> dict:
                  "value": [1759000000.0, "1847"]}]},
         },
         "inspect_health": {"container": {"status": "running"},
-                           "app": {"status": "ok", "version": "v18"}},
+                           "app": {"status": "ok", "version": "r42"}},
         "get_recent_deployments": {
             "status": "ok",
             "service": SERVICE,
@@ -441,8 +441,8 @@ def _v18_evidence_payloads(history: list[dict] | None = None) -> dict:
     }
 
 
-GOOD_IMAGE = "agentic/checkout-service:v17"
-BAD_IMAGE = "agentic/checkout-service:v18"
+GOOD_IMAGE = "agentic/cart-service:r41"
+BAD_IMAGE = "agentic/cart-service:r42"
 
 
 def _marker(marker_id: int, image: str, state: str = "unverified", rolled_back_from=None) -> dict:
@@ -452,7 +452,7 @@ def _marker(marker_id: int, image: str, state: str = "unverified", rolled_back_f
 
 
 def _deploy_run(monkeypatch, *, running_image=BAD_IMAGE, history=None, markers=None) -> list[dict]:
-    """Drive the compiled graph over real v18 evidence, stubbing only the
+    """Drive the compiled graph over real r42 evidence, stubbing only the
     mutation and the HTTP probe.
 
     Returns the collector for rollback calls so a test can assert what was
@@ -468,7 +468,7 @@ def _deploy_run(monkeypatch, *, running_image=BAD_IMAGE, history=None, markers=N
             [
                 {"name": "get_recent_deployments", "arguments": {"service_name": SERVICE}},
                 {"name": "get_container_state", "arguments": {"container_name": SERVICE}},
-                {"name": "query_loki", "arguments": {"logql": '{container="checkout-service"}'}},
+                {"name": "query_loki", "arguments": {"logql": '{container="cart-service"}'}},
                 {"name": "query_prometheus", "arguments": {"promql": "http_requests_total"}},
             ],
             1,
@@ -477,7 +477,7 @@ def _deploy_run(monkeypatch, *, running_image=BAD_IMAGE, history=None, markers=N
     def fake_hypotheses(service_name, evidence_so_far):
         return HypothesisDecision(
             DiagnoserOutput(
-                hypotheses=[Hypothesis(description="the v18 rollout broke it",
+                hypotheses=[Hypothesis(description="the r42 rollout broke it",
                                        category="deploy")]
             ),
             1,
@@ -492,8 +492,8 @@ def _deploy_run(monkeypatch, *, running_image=BAD_IMAGE, history=None, markers=N
                         lambda incident_id: "2026-10-02T08:00:30+00:00")
     # Policy reads the live container directly rather than through nodes, so the
     # stub belongs where the import landed. Miss this and the real container
-    # answers: a lab left on v17 makes the already-restored guard fire against a
-    # run that is supposed to be about v18, which is a confusing way to fail.
+    # answers: a lab left on r41 makes the already-restored guard fire against a
+    # run that is supposed to be about r42, which is a confusing way to fail.
     monkeypatch.setattr(remediation_policy, "get_container_state",
                         lambda name: {"Config": {"Image": running_image}})
     history_of_markers = markers if markers is not None else [_marker(1, GOOD_IMAGE, "good"), _marker(2, BAD_IMAGE)]
@@ -563,7 +563,7 @@ def test_a_deploy_run_with_nothing_safe_to_restore_escalates_and_takes_no_action
 
 def test_a_deploy_run_whose_running_image_is_not_the_newest_marker_is_refused_and_escalated(monkeypatch):
     """Stale history: the container runs an image no marker names. Nothing is rolled back."""
-    rolled_back = _deploy_run(monkeypatch, running_image="agentic/checkout-service:hotfix")
+    rolled_back = _deploy_run(monkeypatch, running_image="agentic/cart-service:hotfix")
     monkeypatch.setitem(
         dispatch.TIER_2_DISPATCH, "rollback_deployment",
         lambda *a: pytest.fail("the history is stale, so nothing may be deployed"),
@@ -573,7 +573,7 @@ def test_a_deploy_run_whose_running_image_is_not_the_newest_marker_is_refused_an
 
     assert rolled_back == []
     assert final["status"] == "escalated"
-    assert "agentic/checkout-service:hotfix" in final["escalation_reason"]
+    assert "agentic/cart-service:hotfix" in final["escalation_reason"]
     assert final["remediation_attempts"] == 0
 
 
@@ -602,7 +602,7 @@ def test_a_marker_rolled_back_from_is_never_the_target_even_when_it_is_the_newes
     as a marker Phoenix rolled back from is, so the target is marker 1."""
     rolled_back = _deploy_run(
         monkeypatch, running_image=BAD_IMAGE,
-        markers=[_marker(1, GOOD_IMAGE, "good"), _marker(2, "agentic/checkout-service:v19", "bad"), _marker(3, BAD_IMAGE)])
+        markers=[_marker(1, GOOD_IMAGE, "good"), _marker(2, "agentic/cart-service:v19", "bad"), _marker(3, BAD_IMAGE)])
 
     final = _final(graph.build_graph().invoke(_state(token_budget=100000, max_iterations=5, policy_mode="autonomous_lab")))
 
@@ -667,7 +667,7 @@ def test_an_observer_asking_for_a_rollback_is_ignored(monkeypatch):
 # and no app.version label to read -- the running state is the service's own
 # /health response instead.
 
-AUTH_SERVICE = "auth-service"
+PASSPORT_SERVICE = "passport-service"
 
 
 def _pool_evidence_payloads(history: list[dict] | None = None) -> dict:
@@ -675,11 +675,11 @@ def _pool_evidence_payloads(history: list[dict] | None = None) -> dict:
 
     "pool" has to land in the primary sources' content for scoring to clear the
     confidence threshold, the same requirement _v18_evidence_payloads meets for
-    "v18": a metric name, a log line, and a container env entry, each carrying
+    "r42": a metric name, a log line, and a container env entry, each carrying
     it for a different, real reason.
     """
     history = history if history is not None else [
-        {"service": AUTH_SERVICE, "timestamp": "2026-10-02T08:00:00+00:00",
+        {"service": PASSPORT_SERVICE, "timestamp": "2026-10-02T08:00:00+00:00",
          "image_tag": "same", "config": {"DB_POOL_SIZE": "1"},
          "deployed_by": "chaos/config_pool.py",
          "correlation": "before_incident", "delta_seconds": -30.0, "in_window": True},
@@ -693,20 +693,20 @@ def _pool_evidence_payloads(history: list[dict] | None = None) -> dict:
         "query_loki": {
             "status": "ok",
             "data": {"result": [
-                {"line": "2026-10-02 08:00:03 ERROR auth-service "
+                {"line": "2026-10-02 08:00:03 ERROR passport-service "
                          "connection pool exhausted, cannot acquire connection"}]},
         },
         "query_prometheus": {
             "status": "success",
             "data": {"resultType": "vector", "result": [
-                {"metric": {"__name__": "db_pool_size", "job": AUTH_SERVICE},
+                {"metric": {"__name__": "db_pool_size", "job": PASSPORT_SERVICE},
                  "value": [1759000000.0, "1"]}]},
         },
         "inspect_health": {"container": {"status": "running"},
                            "app": {"status": "ok", "db_pool_size": "1"}},
         "get_recent_deployments": {
             "status": "ok",
-            "service": AUTH_SERVICE,
+            "service": PASSPORT_SERVICE,
             "incident_started_at": "2026-10-02T08:00:30+00:00",
             "deployments": history,
         },
@@ -722,9 +722,9 @@ def _config_run(monkeypatch, *, running_value="1", history=None) -> list[dict]:
     def fake_tool_calls(service_name, evidence_so_far, evidence_requests):
         return ToolCallDecision(
             [
-                {"name": "get_recent_deployments", "arguments": {"service_name": AUTH_SERVICE}},
-                {"name": "get_container_state", "arguments": {"container_name": AUTH_SERVICE}},
-                {"name": "query_loki", "arguments": {"logql": '{container="auth-service"}'}},
+                {"name": "get_recent_deployments", "arguments": {"service_name": PASSPORT_SERVICE}},
+                {"name": "get_container_state", "arguments": {"container_name": PASSPORT_SERVICE}},
+                {"name": "query_loki", "arguments": {"logql": '{container="passport-service"}'}},
                 {"name": "query_prometheus", "arguments": {"promql": "db_pool_size"}},
             ],
             1,
@@ -782,13 +782,13 @@ def test_a_confident_config_finding_rolls_back_to_the_known_good_pool_size(monke
     rolled_back = _config_run(monkeypatch)
 
     final = _final(
-        graph.build_graph().invoke(AgentState(incident_id=1, service_name=AUTH_SERVICE, token_budget=100000, max_iterations=5, policy_mode="autonomous_lab"))
+        graph.build_graph().invoke(AgentState(incident_id=1, service_name=PASSPORT_SERVICE, token_budget=100000, max_iterations=5, policy_mode="autonomous_lab"))
     )
 
     assert final["confidence"] >= final["confidence_threshold"], final["confidence"]
     assert final["planned_action"]["action"] == "rollback_config"
     assert final["planned_action"]["check"] == "config"
-    assert rolled_back == [{"service": AUTH_SERVICE,
+    assert rolled_back == [{"service": PASSPORT_SERVICE,
                             "args": ("DB_POOL_SIZE", "1", "2")}]
     assert final["verification_result"]["outcome"] == "pass"
     assert final["status"] == "resolved"
@@ -796,11 +796,11 @@ def test_a_confident_config_finding_rolls_back_to_the_known_good_pool_size(monke
 
 def test_a_config_run_with_no_configurable_key_for_the_service_escalates_and_takes_no_action(monkeypatch):
     """A service with no declared key cannot say which key to restore, so the run
-    escalates rather than quietly ending -- this run targets checkout-service, which has none."""
+    escalates rather than quietly ending -- this run targets cart-service, which has none."""
     rolled_back = _config_run(monkeypatch)
     monkeypatch.setitem(
         dispatch.TIER_2_DISPATCH, "rollback_config",
-        lambda *a: pytest.fail("checkout-service has no configurable key"),
+        lambda *a: pytest.fail("cart-service has no configurable key"),
     )
 
     final = _final(
@@ -828,7 +828,7 @@ def test_a_config_run_with_no_good_snapshot_escalates_and_takes_no_action(monkey
     )
 
     final = _final(
-        graph.build_graph().invoke(AgentState(incident_id=1, service_name=AUTH_SERVICE, token_budget=100000,
+        graph.build_graph().invoke(AgentState(incident_id=1, service_name=PASSPORT_SERVICE, token_budget=100000,
                                               max_iterations=5, policy_mode="autonomous_lab"))
     )
 
@@ -850,7 +850,7 @@ def test_a_config_finding_about_an_unlisted_key_never_reaches_a_rollback(monkeyp
     )
 
     final = _final(
-        graph.build_graph().invoke(AgentState(incident_id=1, service_name=AUTH_SERVICE, token_budget=100000,
+        graph.build_graph().invoke(AgentState(incident_id=1, service_name=PASSPORT_SERVICE, token_budget=100000,
                                               max_iterations=5, policy_mode="autonomous_lab"))
     )
 
@@ -868,7 +868,7 @@ def test_a_service_already_reporting_the_good_pool_size_is_not_rolled_back_again
     )
 
     final = _final(
-        graph.build_graph().invoke(AgentState(incident_id=1, service_name=AUTH_SERVICE, token_budget=100000, max_iterations=5))
+        graph.build_graph().invoke(AgentState(incident_id=1, service_name=PASSPORT_SERVICE, token_budget=100000, max_iterations=5))
     )
 
     assert rolled_back == []
@@ -886,7 +886,7 @@ def test_a_guarded_run_with_a_config_finding_takes_no_action(monkeypatch):
 
     final = _final(
         graph.build_graph().invoke(
-            AgentState(incident_id=1, service_name=AUTH_SERVICE, policy_mode="guarded",
+            AgentState(incident_id=1, service_name=PASSPORT_SERVICE, policy_mode="guarded",
                        token_budget=100000, max_iterations=5)
         )
     )

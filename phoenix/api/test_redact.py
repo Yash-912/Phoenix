@@ -81,7 +81,7 @@ def test_input_is_not_mutated():
 
 
 def test_container_names_versions_and_timestamps_pass_through():
-    value = {"container": "checkout-service", "version": "v18", "at": "2026-10-30T14:51:08.111759+00:00", "url": "http://worker-service:8000/health"}
+    value = {"container": "cart-service", "version": "r42", "at": "2026-10-30T14:51:08.111759+00:00", "url": "http://courier-service:8000/health"}
     out, redactor = run(value)
     assert out == value
     assert redactor.summary() == {}

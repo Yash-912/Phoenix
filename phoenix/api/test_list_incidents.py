@@ -36,9 +36,9 @@ def test_list_returns_the_outcome_as_its_own_column(monkeypatch):
             class Result:
                 def fetchall(self_inner):
                     return [
-                        (8, "payment-service", "HighLatency", "high", "active",
+                        (8, "ledger-service", "HighLatency", "high", "active",
                          "pr_exists", None, None, 1),
-                        (7, "worker-service", "WorkerServiceMemoryGrowth", "high", "resolved",
+                        (7, "courier-service", "CourierServiceMemoryGrowth", "high", "resolved",
                          None, None, None, 1),
                     ]
             return Result()

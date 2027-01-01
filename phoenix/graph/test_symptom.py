@@ -13,13 +13,13 @@ from phoenix.tools import error_rate_tool, latency_tool, memory_tool
 def test_a_slow_query_is_checked_against_the_services_current_latency(monkeypatch):
     monkeypatch.setattr(latency_tool, "current_latency_state", lambda service: {"state": "absent", "service": service})
 
-    assert symptom.current_symptom("slow_query", "payment-service") == {"state": "absent", "service": "payment-service"}
+    assert symptom.current_symptom("slow_query", "ledger-service") == {"state": "absent", "service": "ledger-service"}
 
 
 def test_a_memory_leak_is_checked_against_the_services_current_memory_growth(monkeypatch):
     monkeypatch.setattr(memory_tool, "current_memory_state", lambda service: {"state": "present"})
 
-    assert symptom.current_symptom("memory_leak", "worker-service") == {"state": "present"}
+    assert symptom.current_symptom("memory_leak", "courier-service") == {"state": "present"}
 
 
 def _overload(monkeypatch, errors: str, latency: str, memory: str) -> dict:

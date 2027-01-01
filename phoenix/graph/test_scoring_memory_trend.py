@@ -123,7 +123,7 @@ def test_a_memory_trend_block_never_changes_how_any_other_category_scores(catego
     must not satisfy, or count against, any other category."""
     hypothesis = Hypothesis(description="something else", category=category)
     base = [
-        _item("query_prometheus", {"status": "success", "text": "ServiceDown up==0 HighLatency p95 slow v18 timeout"}),
+        _item("query_prometheus", {"status": "success", "text": "ServiceDown up==0 HighLatency p95 slow r42 timeout"}),
         _item("query_loki", {"status": "success", "text": "traceback error rate 5xx timeout slow"}),
     ]
     with_trend = [{**base[0], "raw_data": {**base[0]["raw_data"], "memory_trend": GROWTH}}, base[1]]

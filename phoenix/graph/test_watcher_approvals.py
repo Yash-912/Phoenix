@@ -20,7 +20,7 @@ from phoenix.graph.state import AgentState
 
 class _Interrupt:
     def __init__(self, approval_id):
-        self.value = {"approval_id": approval_id, "action": "rollback_deployment", "container": "checkout-service"}
+        self.value = {"approval_id": approval_id, "action": "rollback_deployment", "container": "cart-service"}
 
 
 class _PausingApp:
@@ -73,7 +73,7 @@ def _install(monkeypatch) -> _Stores:
 def _pause(monkeypatch, approval_id=7, incident_id=1, final=None) -> _PausingApp:
     """Run one incident through poll_once, with the graph stubbed to pause."""
     app = _PausingApp(approval_id, final or {"status": "resolved"})
-    monkeypatch.setattr(watcher, "list_unhandled_incidents", lambda after_id=0: [(incident_id, "checkout-service")])
+    monkeypatch.setattr(watcher, "list_unhandled_incidents", lambda after_id=0: [(incident_id, "cart-service")])
     monkeypatch.setattr(watcher, "build_graph", lambda checkpointer=None: app)
     watcher.poll_once()
     return app
@@ -100,7 +100,7 @@ def test_each_incident_runs_with_a_checkpointer_and_its_own_thread(monkeypatch):
             return super().invoke(state_or_command, config)
 
     app = _App(7, {"status": "resolved"})
-    monkeypatch.setattr(watcher, "list_unhandled_incidents", lambda after_id=0: [(4, "checkout-service")])
+    monkeypatch.setattr(watcher, "list_unhandled_incidents", lambda after_id=0: [(4, "cart-service")])
 
     def build(checkpointer=None):
         seen["checkpointer"] = checkpointer
@@ -123,7 +123,7 @@ def test_the_run_takes_its_policy_from_configuration(monkeypatch):
             states.append(state_or_command)
             return {"status": "resolved"}
 
-    monkeypatch.setattr(watcher, "list_unhandled_incidents", lambda after_id=0: [(4, "checkout-service")])
+    monkeypatch.setattr(watcher, "list_unhandled_incidents", lambda after_id=0: [(4, "cart-service")])
     monkeypatch.setattr(watcher, "build_graph", lambda checkpointer=None: _App(7, None))
     watcher.poll_once()
 
@@ -162,7 +162,7 @@ def test_an_approved_request_resumes_the_run_it_belongs_to(monkeypatch, capsys):
 def test_an_expired_request_resumes_into_an_escalation_and_is_audited(monkeypatch):
     stores = _install(monkeypatch)
     app = _pause(monkeypatch, final={"status": "escalated", "escalation_reason": "expired"})
-    stores.expired = [{"id": 7, "incident_id": 1, "action": "rollback_deployment", "container": "checkout-service"}]
+    stores.expired = [{"id": 7, "incident_id": 1, "action": "rollback_deployment", "container": "cart-service"}]
     stores.rows[7] = {"id": 7, "status": "expired", "incident_id": 1}
 
     resumed = watcher.resume_answered()
@@ -201,7 +201,7 @@ def test_a_failed_expiry_sweep_does_not_stop_resumes(monkeypatch, capsys):
 def test_a_bad_safety_configuration_stops_the_watcher_before_it_starts_a_run(monkeypatch):
     _install(monkeypatch)
     monkeypatch.setenv("PHOENIX_EXECUTION_POLICY", "yolo")
-    monkeypatch.setattr(watcher, "list_unhandled_incidents", lambda after_id=0: [(4, "checkout-service")])
+    monkeypatch.setattr(watcher, "list_unhandled_incidents", lambda after_id=0: [(4, "cart-service")])
     monkeypatch.setattr(watcher, "build_graph", lambda checkpointer=None: (_ for _ in ()).throw(AssertionError("built")))
 
     try:

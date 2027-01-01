@@ -27,7 +27,7 @@ from phoenix.graph.state import AgentState
 
 pytestmark = pytest.mark.usefixtures("sample_repo")
 
-SERVICE = "payment-service"
+SERVICE = "ledger-service"
 
 
 class _Down(Exception):
@@ -205,7 +205,7 @@ def test_an_outage_in_the_patch_generator_ends_the_run_unavailable_not_rejected(
 
     monkeypatch.setattr(tier3_nodes, "decide_patch", down)
     state = _hypothesis_state(tier3_defect={
-        "defect_found": True, "file_path": "services/payment-service/app.py", "function_name": "_find_charge_slow",
+        "defect_found": True, "file_path": "services/ledger-service/app.py", "function_name": "_find_charge_slow",
         "description": "slow query", "fix_approach": "fix it",
     })
 

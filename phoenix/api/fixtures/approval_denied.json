@@ -2,7 +2,7 @@
   "_provenance": "Shaped from the Gate 0 run dumps, not exported from a database. Row shapes follow phoenix/db/init/001-008 and the detail objects follow the graph's record_audit calls. Reasoning text is copied from real runs where a run had it; evidence rows, hypothesis rows and detail objects were composed to match the code because the dumps do not hold them.",
   "incident": {
     "id": 37,
-    "service_name": "auth-service",
+    "service_name": "passport-service",
     "alertname": "HighErrorRate",
     "severity": "critical",
     "status": "active",
@@ -17,10 +17,10 @@
       "source": "query_prometheus",
       "iteration": 1,
       "collected_at": "2026-10-30T17:40:24+00:00",
-      "summary": "auth-service 5xx ratio 41% since the DB_POOL_SIZE change",
+      "summary": "passport-service 5xx ratio 41% since the DB_POOL_SIZE change",
       "raw_data": {
         "status": "ok",
-        "service": "auth-service",
+        "service": "passport-service",
         "error_ratio": 0.41
       }
     },
@@ -68,7 +68,7 @@
       "incident_id": 37,
       "iteration": 1,
       "created_at": "2026-10-30T17:42:00+00:00",
-      "description": "A deploy regressed auth-service.",
+      "description": "A deploy regressed passport-service.",
       "score": 0.0,
       "score_breakdown": {
         "has_prometheus_signal": 0,
@@ -144,13 +144,13 @@
             "score": 0.8
           },
           {
-            "description": "A deploy regressed auth-service.",
+            "description": "A deploy regressed passport-service.",
             "category": "deploy",
             "score": 0.0
           }
         ]
       },
-      "reasoning_text": "config scores 0.80: DB_POOL_SIZE was lowered to 2, so connections are exhausted under normal load.\ndeploy scores 0.00: A deploy regressed auth-service."
+      "reasoning_text": "config scores 0.80: DB_POOL_SIZE was lowered to 2, so connections are exhausted under normal load.\ndeploy scores 0.00: A deploy regressed passport-service."
     },
     {
       "id": 3703,
@@ -179,7 +179,7 @@
       "detail": {
         "approval_id": 14,
         "action": "rollback_config",
-        "container": "auth-service",
+        "container": "passport-service",
         "args": [
           "DB_POOL_SIZE",
           "10"
@@ -188,7 +188,7 @@
         "policy_mode": "guarded",
         "expires_at": "2026-10-30T18:12:48+00:00"
       },
-      "reasoning_text": "rollback_config on auth-service is held for approval"
+      "reasoning_text": "rollback_config on passport-service is held for approval"
     },
     {
       "id": 3705,
@@ -201,24 +201,24 @@
         "remediation_attempts": 0,
         "max_remediation_attempts": 2,
         "policy_mode": "guarded",
-        "reason": "tester denied rollback_config on auth-service"
+        "reason": "tester denied rollback_config on passport-service"
       },
-      "reasoning_text": "tester denied rollback_config on auth-service"
+      "reasoning_text": "tester denied rollback_config on passport-service"
     }
   ],
   "approvals": [
     {
       "id": 14,
       "incident_id": 37,
-      "request_key": "inc37-rollback_config-auth-service",
+      "request_key": "inc37-rollback_config-passport-service",
       "action": "rollback_config",
-      "container": "auth-service",
+      "container": "passport-service",
       "args": [
         "DB_POOL_SIZE",
         "10"
       ],
       "tier": 2,
-      "incident_summary": "HighErrorRate on auth-service: DB_POOL_SIZE was lowered to 2",
+      "incident_summary": "HighErrorRate on passport-service: DB_POOL_SIZE was lowered to 2",
       "plan_reasoning": "top hypothesis is config, which maps to rollback_config",
       "evidence": [],
       "status": "denied",
@@ -231,15 +231,15 @@
   ],
   "memory": {
     "incident_id": 37,
-    "service_name": "auth-service",
+    "service_name": "passport-service",
     "root_cause_category": "config",
     "status": "escalated",
     "record": {
       "incident_id": 37,
-      "service": "auth-service",
+      "service": "passport-service",
       "status": "escalated",
       "symptoms": [
-        "auth-service 5xx ratio 41%"
+        "passport-service 5xx ratio 41%"
       ],
       "root_cause": {
         "category": "config",
@@ -249,7 +249,7 @@
       "tier_used": null,
       "fix": null,
       "verification": null,
-      "escalation_reason": "tester denied rollback_config on auth-service"
+      "escalation_reason": "tester denied rollback_config on passport-service"
     },
     "created_at": "2026-10-30T17:46:06+00:00"
   }

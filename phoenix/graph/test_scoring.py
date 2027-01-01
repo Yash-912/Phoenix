@@ -56,7 +56,7 @@ def test_all_three_sources_clamps_to_one():
 def test_contradiction_penalty_when_thorough_lookup_finds_nothing():
     ev = [_ev("query_prometheus", "all healthy, latency fine"),
           _ev("query_loki", "all healthy, no errors")]
-    h = Hypothesis(description="bad deploy v18", category="deploy")
+    h = Hypothesis(description="bad deploy r42", category="deploy")
     score, bd = score_hypothesis(ev, h)
     assert bd["sources_supporting"] == 0
     assert bd["contradiction_penalty"] == 0.3
@@ -107,8 +107,8 @@ def test_query_arguments_in_summary_do_not_count_as_evidence():
 
 
 def test_deployments_source_alone_scores_non_zero_for_deploy_hypothesis():
-    ev = [_ev("get_recent_deployments", "deployed image shop:v18 at 09:14, rollout complete")]
-    h = Hypothesis(description="bad deploy v18", category="deploy")
+    ev = [_ev("get_recent_deployments", "deployed image shop:r42 at 09:14, rollout complete")]
+    h = Hypothesis(description="bad deploy r42", category="deploy")
     score, bd = score_hypothesis(ev, h)
     assert score == 0.15
     assert bd["has_deploy_signal"] == 1
@@ -129,7 +129,7 @@ def test_contradiction_penalty_counts_secondary_sources():
 def _deploy_ev(raw_data: dict) -> dict:
     return {"iteration": 1, "source": "get_recent_deployments",
             "collected_at": "2026-01-01T00:00:00+00:00",
-            "summary": "get_recent_deployments({'service_name': 'checkout-service', 'limit': 10})",
+            "summary": "get_recent_deployments({'service_name': 'cart-service', 'limit': 10})",
             "raw_data": raw_data}
 
 
@@ -147,7 +147,7 @@ def test_tool_name_alone_never_satisfies_a_keyword():
 
 def test_deployments_source_without_deploy_content_has_no_signal():
     ev = [_ev("get_recent_deployments", "")]
-    h = Hypothesis(description="bad deploy v18", category="deploy")
+    h = Hypothesis(description="bad deploy r42", category="deploy")
     score, bd = score_hypothesis(ev, h)
     assert bd["has_deploy_signal"] == 0
     assert bd["sources_supporting"] == 0
@@ -155,16 +155,16 @@ def test_deployments_source_without_deploy_content_has_no_signal():
 
 
 def test_deployments_source_with_deploy_content_has_signal():
-    ev = [_ev("get_recent_deployments", "image_tag checkout:v18, rollout complete")]
-    h = Hypothesis(description="bad deploy v18", category="deploy")
+    ev = [_ev("get_recent_deployments", "image_tag checkout:r42, rollout complete")]
+    h = Hypothesis(description="bad deploy r42", category="deploy")
     score, bd = score_hypothesis(ev, h)
     assert bd["has_deploy_signal"] == 1
     assert score == 0.15
 
 
 def test_empty_deployment_marker_list_is_not_deploy_evidence():
-    ev = [_deploy_ev({"status": "ok", "service": "checkout-service", "deployments": []})]
-    h = Hypothesis(description="bad deploy v18", category="deploy")
+    ev = [_deploy_ev({"status": "ok", "service": "cart-service", "deployments": []})]
+    h = Hypothesis(description="bad deploy r42", category="deploy")
     score, bd = score_hypothesis(ev, h)
     assert bd["has_deploy_signal"] == 0
     assert bd["sources_supporting"] == 0
@@ -172,11 +172,11 @@ def test_empty_deployment_marker_list_is_not_deploy_evidence():
 
 
 def test_deployment_marker_content_is_deploy_evidence():
-    ev = [_deploy_ev({"status": "ok", "service": "checkout-service",
-                      "deployments": [{"service": "checkout-service", "timestamp": "2026-01-01T09:14:00+00:00",
-                                       "git_commit": "abc123", "image_tag": "checkout:v18",
+    ev = [_deploy_ev({"status": "ok", "service": "cart-service",
+                      "deployments": [{"service": "cart-service", "timestamp": "2026-01-01T09:14:00+00:00",
+                                       "git_commit": "abc123", "image_tag": "checkout:r42",
                                        "deployed_by": "chaos script"}]})]
-    h = Hypothesis(description="bad deploy v18", category="deploy")
+    h = Hypothesis(description="bad deploy r42", category="deploy")
     score, bd = score_hypothesis(ev, h)
     assert bd["has_deploy_signal"] == 1
     assert score == 0.15
@@ -201,7 +201,7 @@ FAILED_HEALTH = {
 
 DEGRADED_HEALTH = {
     "container": {"status": "error", "error": "Connection refused by the docker-socket-proxy"},
-    "app": {"status": "degraded", "detail": "upstream connection refused by payment-service"},
+    "app": {"status": "degraded", "detail": "upstream connection refused by ledger-service"},
 }
 
 DEAD_CONTAINER = {
@@ -220,7 +220,7 @@ def _health_ev(raw_data: dict) -> dict:
     """
     return {"iteration": 1, "source": "inspect_health",
             "collected_at": "2026-01-01T00:00:00+00:00",
-            "summary": "inspect_health({'service_name': 'checkout-service'})",
+            "summary": "inspect_health({'service_name': 'cart-service'})",
             "raw_data": raw_data}
 
 
@@ -278,7 +278,7 @@ def test_a_successful_prometheus_response_stays_evidence_though_a_metric_is_labe
     labelled = _prom_ev({"status": "success", "data": {"resultType": "vector", "result": [
         {"metric": {"__name__": "probe", "status": "error"},
          "value": [1767225600, "0"]}]}})
-    h = Hypothesis(description="the v18 rollout broke it", category="deploy")
+    h = Hypothesis(description="the r42 rollout broke it", category="deploy")
 
     score, bd = score_hypothesis([labelled, _ev("query_loki", "all healthy, no errors")], h)
 
@@ -291,13 +291,13 @@ def test_a_successful_prometheus_response_stays_evidence_though_a_metric_is_labe
 
 
 def _marker(correlation: str, **fields) -> dict:
-    return {"service": "payment-service", "image_tag": "slow-query", "git_commit": "slow-join",
+    return {"service": "ledger-service", "image_tag": "slow-query", "git_commit": "slow-join",
             "config": {"slow_query": True}, "correlation": correlation,
             "in_window": correlation == "before_incident", **fields}
 
 
 def _deployments(*markers: dict) -> dict:
-    return _deploy_ev({"status": "ok", "service": "payment-service", "deployments": list(markers)})
+    return _deploy_ev({"status": "ok", "service": "ledger-service", "deployments": list(markers)})
 
 
 def test_a_deployment_far_before_the_incident_is_not_evidence_for_it():
@@ -370,8 +370,8 @@ OVERLOAD_HYPOTHESIS = Hypothesis(description="the service is overloaded", catego
 PROM_REQUEST_COUNTER = {
     "status": "success",
     "data": {"resultType": "vector", "result": [
-        {"metric": {"handler": "/charge", "method": "post", "status": "2xx", "job": "payment-service"}, "value": [1791305993.1, "174"]},
-        {"metric": {"handler": "/charge", "method": "get", "status": "5xx", "job": "payment-service"}, "value": [1791305993.1, "0"]},
+        {"metric": {"handler": "/charge", "method": "post", "status": "2xx", "job": "ledger-service"}, "value": [1791305993.1, "174"]},
+        {"metric": {"handler": "/charge", "method": "get", "status": "5xx", "job": "ledger-service"}, "value": [1791305993.1, "0"]},
     ]},
 }
 
@@ -408,3 +408,20 @@ def test_latency_and_resource_pressure_still_support_overload():
     for text in ("HighLatency p95", "cpu saturated", "memory pressure", "overload shedding requests"):
         _, bd = score_hypothesis([_ev("query_prometheus", text)], OVERLOAD_HYPOTHESIS)
         assert bd["has_prometheus_signal"] == 1, text
+
+
+def test_a_release_tag_supports_deploy_only_when_a_marker_in_scope_recorded_it():
+    def evidence(correlation):
+        marker = {"service": "cart-service", "timestamp": "2026-01-01T09:14:00+00:00",
+                  "git_commit": "abc123", "image_tag": "registry.example/cart:rel-7", "correlation": correlation}
+        return [_deploy_ev({"status": "ok", "service": "cart-service", "deployments": [marker]}),
+                _ev("get_container_state", "running image cart:rel-7"),
+                _ev("query_loki", "ERROR cart rel-7 order rejected")]
+
+    h = Hypothesis(description="bad deploy", category="deploy")
+    _, recorded = score_hypothesis(evidence("before_incident"), h)
+    assert recorded["has_deploy_signal"] == 1 and recorded["has_loki_signal"] == 1
+    _, old = score_hypothesis(evidence("too_far_before"), h)
+    assert old["has_deploy_signal"] == 0 and old["has_loki_signal"] == 0
+    _, unrelated = score_hypothesis([_ev("query_loki", "ERROR cart rel-7 order rejected")], h)
+    assert unrelated["has_loki_signal"] == 0

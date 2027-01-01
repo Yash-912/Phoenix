@@ -28,7 +28,7 @@ import os
 from datetime import datetime, timezone
 from pathlib import Path
 
-DEFAULT_DEPLOYMENTS_ROOT = Path(__file__).resolve().parents[2] / "deployments"
+DEFAULT_DEPLOYMENTS_ROOT = Path(__file__).resolve().parents[4] / "deployments"
 
 
 def deployments_root() -> Path:

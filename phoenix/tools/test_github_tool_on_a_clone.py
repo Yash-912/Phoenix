@@ -39,10 +39,10 @@ def test_the_pull_request_is_opened_from_inside_the_users_clone(monkeypatch, sam
 
 
 def test_the_pull_request_targets_the_clones_base_branch(monkeypatch, sample_repo, write_phoenix_config):
-    write_phoenix_config({"payment-service": {
-        "path": str(sample_repo), "source_dir": "services/payment-service", "base_branch": "release/2",
+    write_phoenix_config({"ledger-service": {
+        "path": str(sample_repo), "source_dir": "services/ledger-service", "base_branch": "release/2",
     }})
-    scope = repo_tool.scope_for_service("payment-service")
+    scope = repo_tool.scope_for_service("ledger-service")
     calls = _recording_gh(monkeypatch)
 
     result = github_tool.open_pull_request(scope, "phoenix/tier3-incident-1-x-1", "A title", "A body")
@@ -106,10 +106,10 @@ def test_a_protected_or_malformed_head_is_refused_without_calling_gh(monkeypatch
 
 
 def test_a_head_that_is_the_base_branch_is_refused(monkeypatch, sample_repo, write_phoenix_config):
-    write_phoenix_config({"payment-service": {
-        "path": str(sample_repo), "source_dir": "services/payment-service", "base_branch": "release",
+    write_phoenix_config({"ledger-service": {
+        "path": str(sample_repo), "source_dir": "services/ledger-service", "base_branch": "release",
     }})
-    scope = repo_tool.scope_for_service("payment-service")
+    scope = repo_tool.scope_for_service("ledger-service")
     monkeypatch.setattr(subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(AssertionError("gh ran")))
 
     assert github_tool.open_pull_request(scope, "release", "t", "b")["status"] == "error"

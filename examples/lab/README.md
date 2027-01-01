@@ -14,13 +14,13 @@ What is known to be broken or odd:
   database; that table and role are gone from `phoenix/db/init` and there is no
   replacement. Its compose service sits behind a profile nothing starts, and
   `api-gateway` no longer depends on it.
-- The Compose file lives here but its mounts point back at `../../observability`,
+- The Compose file lives here but its mounts point back at `../../observability` (except Prometheus's scrape config, which is here),
   `../../infra` and `../../phoenix`. Compose reads `.env` from this folder, so copy
   or link the repo's `.env` here, or pass `--env-file ../../.env`.
 - The chaos scripts run from the repository root as
-  `python -m examples.lab.chaos.reset_all`. They still use the `chaos/lib` package
-  at the repository root (deployment history and the Compose actuator), which
-  Phoenix has not finished replacing.
+  `python -m examples.lab.chaos.reset_all`. They use the `chaos/lib` package
+  beside them (deployment history and the Compose actuator), which is the lab's
+  own and no longer part of Phoenix.
 - The tests under `tests/` and `chaos/` are not part of Phoenix's suite. Run them
   by path (for example `python -m pytest examples/lab/tests`). Tests marked `live`
   need the running lab.

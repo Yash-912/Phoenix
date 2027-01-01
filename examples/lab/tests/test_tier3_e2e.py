@@ -10,7 +10,7 @@ patch -- opens a REAL pull request through the authenticated `gh` CLI against
 the real GitHub repository. Nothing here is mocked.
 
 Run with:
-    PHOENIX_RUN_TIER3_E2E=1 python -m pytest phoenix/test_tier3_e2e.py -v -s
+    PHOENIX_RUN_TIER3_E2E=1 python -m pytest examples/lab/tests/test_tier3_e2e.py -v -s
 
 Requires: the Phoenix Lab docker compose stack running, LLM_* env vars set,
 DATABASE_URL reachable, and `gh` authenticated with repo scope.

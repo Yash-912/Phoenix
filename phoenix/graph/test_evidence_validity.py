@@ -30,7 +30,7 @@ STALE_SLOW_STATEMENT = "duration: 1203.4 ms  statement: SELECT order_id, amount,
 
 def _marker(minutes_before_onset: float, **fields) -> dict:
     when = ONSET - timedelta(minutes=minutes_before_onset)
-    return {"service": "payment-service", "timestamp": when.isoformat(), "rolled_back_from": None, **fields}
+    return {"service": "ledger-service", "timestamp": when.isoformat(), "rolled_back_from": None, **fields}
 
 
 def _item(source: str, raw: dict) -> dict:
@@ -40,7 +40,7 @@ def _item(source: str, raw: dict) -> dict:
 
 def _deployments(*oldest_first: dict) -> dict:
     annotated = correlation.correlate_all(list(reversed(oldest_first)), ONSET)
-    return _item("get_recent_deployments", {"status": "ok", "service": "payment-service", "deployments": annotated})
+    return _item("get_recent_deployments", {"status": "ok", "service": "ledger-service", "deployments": annotated})
 
 
 def _p95(slow_from_minutes: float | None, slow_until_minutes: float | None, window_minutes: int = 30) -> list:

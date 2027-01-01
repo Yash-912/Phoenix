@@ -9,7 +9,7 @@ import sys
 
 import requests
 
-from chaos.lib.deploy_tracker import write_deployment_marker
+from examples.lab.chaos.lib.deploy_tracker import write_deployment_marker
 
 WORKER_URL = "http://localhost:8004"
 

@@ -12,9 +12,9 @@ from pathlib import Path
 
 import pytest
 
-from chaos.lib import deployer
+from examples.lab.chaos.lib import deployer
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+REPO_ROOT = Path(__file__).resolve().parents[3]
 
 
 class _Recorder:

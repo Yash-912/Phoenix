@@ -21,7 +21,7 @@ import time
 
 import requests
 
-from chaos.lib.deployer import apply_config
+from examples.lab.chaos.lib.deployer import apply_config
 
 AUTH_URL = "http://localhost:8002"
 LOAD_SECONDS = 150

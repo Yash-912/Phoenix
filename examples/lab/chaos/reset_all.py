@@ -8,8 +8,8 @@ import sys
 import requests
 
 from examples.lab.chaos import config_pool, deploy_bad_v18, memory_leak, slow_query
-from chaos.lib import deploy_tracker
-from chaos.lib.deployer import DeploymentError
+from examples.lab.chaos.lib import deploy_tracker
+from examples.lab.chaos.lib.deployer import DeploymentError
 
 # checkout-service is absent from this list on purpose. Its fault lives in the
 # image, so there is no flag to clear and no endpoint that could clear one --

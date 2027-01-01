@@ -1,4 +1,4 @@
-"""Worker service: async queue consumer.
+"""Courier service: async queue consumer.
 
 Chaos targets: CPU spike, crash, memory leak (Scenario 3).
 
@@ -8,7 +8,7 @@ redoing work if the same job_id is redelivered) -- the bug is that the
 unbounded version never evicts, so the cache grows for as long as the
 process runs. The bounded version is the fix: same cache, same lookup
 semantics, just capped. LEAK_ENABLED switches which policy is in effect,
-mirroring payment-service's SLOW_QUERY toggle.
+mirroring ledger-service's SLOW_QUERY toggle.
 
 The background consumer thread exists because this service's own docstring
 has always claimed to be "an async queue consumer" without ever actually
@@ -16,7 +16,7 @@ consuming anything -- nothing in this lab called /process on an interval, so
 the leak could never grow on its own the way a real production queue
 consumer's cache would. The thread makes that claim true: it simulates the
 steady trickle of real job traffic a queue consumer would have, so the
-alert rule (WorkerServiceMemoryGrowth, a 30m derivative sustained for 10m)
+alert rule (CourierServiceMemoryGrowth, a 30m derivative sustained for 10m)
 has something genuine to detect rather than a value nothing ever changes.
 """
 
@@ -40,7 +40,7 @@ async def _lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="Worker Service", lifespan=_lifespan)
+app = FastAPI(title="Courier Service", lifespan=_lifespan)
 
 CHAOS_ENABLED = os.environ.get("CHAOS_ENABLED", "false").lower() == "true"
 CPU_SPIKE = False

@@ -16,7 +16,7 @@ import phoenix.tools.worktree_tool as worktree_tool
 
 pytestmark = pytest.mark.usefixtures("sample_repo")
 
-PAYMENT_APP = "services/payment-service/app.py"
+PAYMENT_APP = "services/ledger-service/app.py"
 
 
 def _throwaway_branch() -> str:
@@ -62,7 +62,7 @@ def test_create_worktree_actually_creates_a_real_checkout(worktree):
     path, branch = worktree
 
     assert (Path(path) / "phoenix").is_dir()
-    assert (Path(path) / "services" / "payment-service" / "app.py").is_file()
+    assert (Path(path) / "services" / "ledger-service" / "app.py").is_file()
 
 
 def test_write_file_in_worktree_rejects_a_path_that_escapes_it(worktree):
@@ -84,7 +84,7 @@ def test_write_file_in_worktree_rejects_a_nonexistent_target(worktree):
 
 def test_write_commit_and_diff_round_trip_through_a_real_worktree(worktree):
     path, _branch = worktree
-    target = "services/payment-service/app.py"
+    target = "services/ledger-service/app.py"
 
     original = (Path(path) / target).read_text(encoding="utf-8")
     new_content = original.replace("SLOW_QUERY = False", "SLOW_QUERY = False  # unit-test marker")
@@ -139,10 +139,10 @@ def test_the_worktree_is_cut_from_the_configured_base_branch(sample_repo, write_
     _git(sample_repo, "add", "-A")
     _git(sample_repo, "commit", "-q", "-m", "release notes")
     _git(sample_repo, "checkout", "-q", "main")
-    write_phoenix_config({"payment-service": {
-        "path": str(sample_repo), "source_dir": "services/payment-service", "base_branch": "release",
+    write_phoenix_config({"ledger-service": {
+        "path": str(sample_repo), "source_dir": "services/ledger-service", "base_branch": "release",
     }})
-    scope = repo_tool.scope_for_service("payment-service")
+    scope = repo_tool.scope_for_service("ledger-service")
 
     created = worktree_tool.create_worktree(scope, _throwaway_branch())
     assert created["status"] == "ok", created
@@ -186,7 +186,7 @@ def test_the_worktree_lives_outside_the_users_clone(sample_repo, worktree):
 
 
 def test_a_base_branch_that_does_not_exist_is_refused(sample_repo):
-    scope = repo_tool.RepoScope(sample_repo, "services/payment-service", "no-such-branch")
+    scope = repo_tool.RepoScope(sample_repo, "services/ledger-service", "no-such-branch")
 
     result = worktree_tool.create_worktree(scope, _throwaway_branch())
 
@@ -197,7 +197,7 @@ def test_a_base_branch_that_does_not_exist_is_refused(sample_repo):
 @pytest.mark.parametrize("base", ["--upload-pack=x", "-d", "main; rm -rf /", "a b", "../x", "", "HEAD~1", "main^", "x@{1}"])
 def test_an_unsafe_base_branch_is_refused_before_git_runs(monkeypatch, sample_repo, base):
     monkeypatch.setattr(worktree_tool, "_run_git", lambda *a, **k: (_ for _ in ()).throw(AssertionError("git ran")))
-    scope = repo_tool.RepoScope(sample_repo, "services/payment-service", base)
+    scope = repo_tool.RepoScope(sample_repo, "services/ledger-service", base)
 
     assert worktree_tool.create_worktree(scope, _throwaway_branch())["status"] == "error"
 
@@ -229,7 +229,7 @@ def test_a_folder_that_is_not_one_of_our_worktrees_is_refused_for_write_commit_a
 
 
 @pytest.mark.parametrize("bad", ["/etc/passwd", "C:/Windows/win.ini", "C:\\x.py", "\\\\server\\share\\x.py", "", "../escape.py",
-                                 "services/../../escape.py", ".git/config", ".env", "services/payment-service/.env.local",
+                                 "services/../../escape.py", ".git/config", ".env", "services/ledger-service/.env.local",
                                  "deploy/server.pem", "id_rsa"])
 def test_write_refuses_absolute_traversing_and_secret_paths(worktree, bad):
     path, _branch = worktree
@@ -339,7 +339,7 @@ def test_push_branch_pushes_the_worktrees_branch_to_origin_and_nothing_else(monk
 
 def test_delete_remote_branch_deletes_exactly_the_named_ref_from_the_clones_remote(monkeypatch, sample_scope):
     calls = _record_git(monkeypatch)
-    branch = "phoenix/tier3-incident-4-payment-service-1700000000"
+    branch = "phoenix/tier3-incident-4-ledger-service-1700000000"
 
     result = worktree_tool.delete_remote_branch(sample_scope, branch)
 

@@ -74,7 +74,7 @@ def _matrix(*values: str) -> dict:
 
 
 def test_the_measure_reads_one_jobs_p95_over_the_window(monkeypatch, tmp_path):
-    observe(monkeypatch, tmp_path, [{"name": "payment-service"}])
+    observe(monkeypatch, tmp_path, [{"name": "ledger-service"}])
     seen = {}
 
     def fake_range(promql, start, end, step):
@@ -83,10 +83,10 @@ def test_the_measure_reads_one_jobs_p95_over_the_window(monkeypatch, tmp_path):
 
     monkeypatch.setattr(latency_tool, "query_prometheus_range", fake_range)
 
-    result = latency_tool.get_latency_measure("payment-service")
+    result = latency_tool.get_latency_measure("ledger-service")
 
     assert result["sustained_slow"] is True
-    assert 'job="payment-service"' in seen["promql"] and "histogram_quantile(0.95" in seen["promql"]
+    assert 'job="ledger-service"' in seen["promql"] and "histogram_quantile(0.95" in seen["promql"]
     assert seen["end"] - seen["start"] == result["window_seconds"]
 
 

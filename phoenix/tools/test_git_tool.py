@@ -29,7 +29,7 @@ def test_get_git_commits_rejects_a_path_outside_the_repo(scope):
 
 
 def test_get_git_commits_scoped_to_a_real_file_only_returns_commits_touching_it(scope):
-    result = git_tool.get_git_commits(scope, path="services/payment-service/app.py", limit=5)
+    result = git_tool.get_git_commits(scope, path="services/ledger-service/app.py", limit=5)
 
     assert result["status"] == "ok"
     assert len(result["commits"]) >= 1

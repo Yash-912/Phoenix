@@ -76,8 +76,8 @@ def test_the_proxy_allows_get_only():
 @pytest.mark.parametrize("method", ["POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS"])
 @pytest.mark.parametrize("verb", ["restart", "pause", "unpause", "stop", "kill", "start", "exec", "create"])
 def test_no_write_verb_is_allowed_on_any_container_path(method, verb):
-    assert not proxy_allows(method, f"/containers/worker-service/{verb}")
-    assert not proxy_allows(method, f"/v1.43/containers/worker-service/{verb}")
+    assert not proxy_allows(method, f"/containers/courier-service/{verb}")
+    assert not proxy_allows(method, f"/v1.43/containers/courier-service/{verb}")
 
 
 def test_the_pause_resume_and_cache_tools_are_gone():
@@ -85,8 +85,8 @@ def test_the_pause_resume_and_cache_tools_are_gone():
 
 
 def test_container_inspection_is_allowed():
-    assert proxy_allows("GET", "/containers/worker-service/json")
-    assert proxy_allows("GET", "/v1.43/containers/worker-service/json")
+    assert proxy_allows("GET", "/containers/courier-service/json")
+    assert proxy_allows("GET", "/v1.43/containers/courier-service/json")
 
 
 def test_the_version_and_ping_reads_are_allowed():
@@ -98,22 +98,22 @@ def test_the_version_and_ping_reads_are_allowed():
     "method, path",
     [
         ("POST", "/containers/create"),
-        ("POST", "/containers/worker-service/exec"),
+        ("POST", "/containers/courier-service/exec"),
         ("POST", "/containers/restart/exec"),
-        ("POST", "/containers/worker-service/stop"),
-        ("POST", "/containers/worker-service/kill"),
-        ("POST", "/containers/worker-service/start"),
-        ("POST", "/containers/worker-service/update"),
-        ("POST", "/containers/worker-service/rename"),
-        ("POST", "/containers/worker-service/restart/x"),
+        ("POST", "/containers/courier-service/stop"),
+        ("POST", "/containers/courier-service/kill"),
+        ("POST", "/containers/courier-service/start"),
+        ("POST", "/containers/courier-service/update"),
+        ("POST", "/containers/courier-service/rename"),
+        ("POST", "/containers/courier-service/restart/x"),
         ("POST", "/images/create"),
         ("POST", "/build"),
         ("POST", "/networks/create"),
-        ("DELETE", "/containers/worker-service"),
-        ("PUT", "/containers/worker-service/restart"),
-        ("GET", "/containers/worker-service/restart"),
+        ("DELETE", "/containers/courier-service"),
+        ("PUT", "/containers/courier-service/restart"),
+        ("GET", "/containers/courier-service/restart"),
         ("GET", "/containers/json"),
-        ("GET", "/containers/worker-service/logs"),
+        ("GET", "/containers/courier-service/logs"),
         ("GET", "/events"),
         ("GET", "/images/json"),
         ("GET", "/info"),

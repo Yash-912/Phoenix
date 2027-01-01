@@ -1,4 +1,4 @@
-"""Auth service: JWT issuance/validation + user lookup.
+"""Passport service: JWT issuance/validation + user lookup.
 
 Chaos targets: config regression (DB_POOL_SIZE shrink), bad deploy.
 
@@ -17,7 +17,7 @@ import time
 from fastapi import FastAPI, HTTPException
 from prometheus_fastapi_instrumentator import Instrumentator
 
-app = FastAPI(title="Auth Service")
+app = FastAPI(title="Passport Service")
 
 # Same logger uvicorn writes through, so the line reaches the container's
 # stdout (and from there Loki) without any logging setup of its own.

@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import sys
 
-from chaos.lib.deployer import apply_deployment
+from examples.lab.chaos.lib.deployer import apply_deployment
 
 GOOD_VERSION = "v17"
 BAD_VERSION = "v18"

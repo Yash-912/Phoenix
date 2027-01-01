@@ -22,12 +22,12 @@ from phoenix.graph.state import AgentState
 
 INIT_DIR = Path(__file__).resolve().parents[1] / "db" / "init"
 
-SERVICE = "checkout-service"
+SERVICE = "cart-service"
 INCIDENT = 12
 PRIOR_ID = 7
 
-CRASH = Hypothesis(description="checkout-service is crash looping", category="crash")
-OVERLOAD = Hypothesis(description="checkout-service is saturated", category="overload")
+CRASH = Hypothesis(description="cart-service is crash looping", category="crash")
+OVERLOAD = Hypothesis(description="cart-service is saturated", category="overload")
 
 
 class _Result:
@@ -101,13 +101,13 @@ def _state(**overrides) -> AgentState:
         status="resolved",
         hypotheses=[_scored(CRASH, 0.9), _scored(OVERLOAD, 0.1)],
         evidence=[
-            {"source": "query_prometheus", "summary": "up == 0 on checkout-service"},
+            {"source": "query_prometheus", "summary": "up == 0 on cart-service"},
             {"source": "query_loki", "summary": "panic: index out of range"},
             {"source": "query_loki", "summary": "panic: index out of range"},
         ],
         planned_action={
             "action": "restart_container",
-            "container": "checkout-service",
+            "container": "cart-service",
             "check": "crash",
             "expected_version": None,
         },
@@ -134,19 +134,19 @@ def test_tier1_restart_record_names_the_action_and_its_verdict():
 
 def test_tier2_rollback_record_carries_the_rollback_target():
     state = _state(
-        hypotheses=[_scored(Hypothesis(description="v18 broke it", category="deploy"), 0.9)],
+        hypotheses=[_scored(Hypothesis(description="r42 broke it", category="deploy"), 0.9)],
         planned_action={
             "action": "rollback_deployment",
             "container": SERVICE,
             "check": "deploy",
-            "expected_version": "v17",
+            "expected_version": "r41",
         },
     )
     record = memory.build_record(state)
 
     assert record["tier_used"] == 2
     assert record["fix"]["action"] == "rollback_deployment"
-    assert record["fix"]["rollback_target"] == "v17"
+    assert record["fix"]["rollback_target"] == "r41"
 
 
 def test_tier3_record_points_at_the_pr():

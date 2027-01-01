@@ -10,7 +10,7 @@ from phoenix.graph.rollback_target import RollbackRefusal, RollbackTarget
 from phoenix.graph.schemas import Hypothesis, ScoredHypothesis
 from phoenix.graph.state import AgentState
 
-SERVICE = "checkout-service"
+SERVICE = "cart-service"
 
 # Phase 4 routes deploy to rollback_deployment and config to rollback_config;
 # network and unknown still have no action, which is the honest answer while
@@ -90,7 +90,7 @@ def test_an_overload_category_plans_a_restart():
 def test_a_deploy_category_plans_a_rollback_of_the_last_good_artifact():
     """Phase 4 change: deploy maps to Tier 2 rather than to no action at all.
 
-    It deliberately does not plan a restart first. v18's regression is compiled
+    It deliberately does not plan a restart first. r42's regression is compiled
     into the image, so restarting it cannot help, and PRD section 8 lists
     Scenario 1 as Tier 2 directly. The version is resolved from history, never
     from the hypothesis.
@@ -107,7 +107,7 @@ def test_a_deploy_category_plans_a_rollback_of_the_last_good_artifact():
 
 
 def test_a_deploy_category_with_no_target_refuses_and_escalates(monkeypatch):
-    refusal = RollbackRefusal("no_target", "no good marker older than marker 5 exists for checkout-service")
+    refusal = RollbackRefusal("no_target", "no good marker older than marker 5 exists for cart-service")
     monkeypatch.setattr(remediation_policy, "_resolve_tier_2_target", lambda action, service: refusal)
 
     plan = plan_action(_state("deploy"))
@@ -157,7 +157,7 @@ def test_a_config_category_plans_a_rollback_of_the_known_good_value():
 
 
 def test_a_config_category_with_nothing_safe_to_restore_refuses_and_escalates(monkeypatch):
-    refusal = RollbackRefusal("no_target", "no good marker older than marker 5 exists for checkout-service")
+    refusal = RollbackRefusal("no_target", "no good marker older than marker 5 exists for cart-service")
     monkeypatch.setattr(remediation_policy, "_resolve_tier_2_target", lambda action, service: refusal)
 
     plan = plan_action(_state("config"))

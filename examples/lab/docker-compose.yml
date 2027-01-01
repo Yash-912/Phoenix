@@ -156,7 +156,7 @@ services:
     image: prom/prometheus:v2.54.1
     container_name: prometheus
     volumes:
-      - ../../observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./observability/prometheus/alert.rules.yml:/etc/prometheus/alert.rules.yml:ro
     ports:
       - "9091:9090"

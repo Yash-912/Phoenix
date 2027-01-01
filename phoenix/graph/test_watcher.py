@@ -60,33 +60,33 @@ def test_no_unhandled_incidents_calls_the_graph_not_at_all(monkeypatch):
 def test_one_unhandled_incident_is_run_against_its_own_state(monkeypatch):
     fake_app = _patch(
         monkeypatch,
-        [(22, "checkout-service")],
+        [(22, "cart-service")],
         {22: {"status": "resolved"}},
     )
 
     started = watcher.poll_once()
 
     assert started == [22]
-    assert fake_app.invoked_with == [(22, "checkout-service")]
+    assert fake_app.invoked_with == [(22, "cart-service")]
 
 
 def test_every_unhandled_incident_is_run_in_the_order_polled(monkeypatch):
     fake_app = _patch(
         monkeypatch,
-        [(7, "auth-service"), (9, "payment-service")],
+        [(7, "passport-service"), (9, "ledger-service")],
         {7: {"status": "resolved"}, 9: {"status": "escalated"}},
     )
 
     started = watcher.poll_once()
 
     assert started == [7, 9]
-    assert fake_app.invoked_with == [(7, "auth-service"), (9, "payment-service")]
+    assert fake_app.invoked_with == [(7, "passport-service"), (9, "ledger-service")]
 
 
 def test_an_insufficient_evidence_run_logs_why_it_stopped(monkeypatch, capsys):
     _patch(
         monkeypatch,
-        [(23, "payment-service")],
+        [(23, "ledger-service")],
         {23: {
             "status": "insufficient_evidence",
             "escalation_reason": "investigation_stagnant: no change",
@@ -107,14 +107,14 @@ def test_one_incidents_exception_does_not_cancel_the_rest_of_the_batch(monkeypat
     starving every incident behind it in the same poll."""
     fake_app = _patch(
         monkeypatch,
-        [(1, "checkout-service"), (2, "auth-service")],
+        [(1, "cart-service"), (2, "passport-service")],
         {1: RuntimeError("the LLM endpoint is down"), 2: {"status": "resolved"}},
     )
 
     started = watcher.poll_once()
 
     assert started == [1, 2]
-    assert fake_app.invoked_with == [(1, "checkout-service"), (2, "auth-service")]
+    assert fake_app.invoked_with == [(1, "cart-service"), (2, "passport-service")]
 
 
 def test_a_result_that_is_not_a_dict_does_not_raise_while_logging_status(monkeypatch):
@@ -125,7 +125,7 @@ def test_a_result_that_is_not_a_dict_does_not_raise_while_logging_status(monkeyp
     class _ObjectResult:
         status = "resolved"
 
-    _patch(monkeypatch, [(5, "worker-service")], {5: _ObjectResult()})
+    _patch(monkeypatch, [(5, "courier-service")], {5: _ObjectResult()})
 
     started = watcher.poll_once()
 
