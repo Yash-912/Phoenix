@@ -2,7 +2,7 @@
   "_provenance": "Shaped from the Gate 0 run dumps, not exported from a database. Row shapes follow phoenix/db/init/001-008 and the detail objects follow the graph's record_audit calls. Reasoning text is copied from real runs where a run had it; evidence rows, hypothesis rows and detail objects were composed to match the code because the dumps do not hold them.",
   "incident": {
     "id": 36,
-    "service_name": "payment-service",
+    "service_name": "ledger-service",
     "alertname": "HighLatency",
     "severity": "high",
     "status": "active",
@@ -17,7 +17,7 @@
       "source": "query_prometheus",
       "iteration": 1,
       "collected_at": "2026-10-30T17:00:24+00:00",
-      "summary": "p95 latency query returned no samples for payment-service",
+      "summary": "p95 latency query returned no samples for ledger-service",
       "raw_data": {
         "status": "error",
         "error": "Prometheus returned 503 Service Unavailable"
@@ -29,7 +29,7 @@
       "source": "query_loki",
       "iteration": 1,
       "collected_at": "2026-10-30T17:00:48+00:00",
-      "summary": "no error lines for payment-service in 10m",
+      "summary": "no error lines for ledger-service in 10m",
       "raw_data": {
         "status": "ok",
         "matches": 0
@@ -41,7 +41,7 @@
       "source": "get_container_state",
       "iteration": 1,
       "collected_at": "2026-10-30T17:01:12+00:00",
-      "summary": "payment-service running, restarts=0",
+      "summary": "ledger-service running, restarts=0",
       "raw_data": {
         "status": "ok",
         "state": "running",
@@ -54,7 +54,7 @@
       "source": "inspect_health",
       "iteration": 2,
       "collected_at": "2026-10-30T17:04:00+00:00",
-      "summary": "payment-service /health answered 200",
+      "summary": "ledger-service /health answered 200",
       "raw_data": {
         "status": "ok",
         "http_status": 200
@@ -67,7 +67,7 @@
       "incident_id": 36,
       "iteration": 1,
       "created_at": "2026-10-30T17:02:00+00:00",
-      "description": "Database connection saturation on payment-service.",
+      "description": "Database connection saturation on ledger-service.",
       "score": 0.15,
       "score_breakdown": {
         "has_prometheus_signal": 0,
@@ -142,7 +142,7 @@
       "incident_id": 36,
       "iteration": 2,
       "created_at": "2026-10-30T17:04:48+00:00",
-      "description": "Database connection saturation on payment-service.",
+      "description": "Database connection saturation on ledger-service.",
       "score": 0.15,
       "score_breakdown": {
         "has_prometheus_signal": 0,
@@ -266,7 +266,7 @@
         },
         "hypotheses": [
           {
-            "description": "Database connection saturation on payment-service.",
+            "description": "Database connection saturation on ledger-service.",
             "category": "overload",
             "score": 0.15
           },
@@ -282,7 +282,7 @@
           }
         ]
       },
-      "reasoning_text": "overload scores 0.15: Database connection saturation on payment-service.\nslow_query scores 0.15: A slow query on the charges table.\ndeploy scores 0.00: A recent deploy regressed latency."
+      "reasoning_text": "overload scores 0.15: Database connection saturation on ledger-service.\nslow_query scores 0.15: A slow query on the charges table.\ndeploy scores 0.00: A recent deploy regressed latency."
     },
     {
       "id": 3603,
@@ -349,7 +349,7 @@
         },
         "hypotheses": [
           {
-            "description": "Database connection saturation on payment-service.",
+            "description": "Database connection saturation on ledger-service.",
             "category": "overload",
             "score": 0.15
           },
@@ -365,7 +365,7 @@
           }
         ]
       },
-      "reasoning_text": "overload scores 0.15: Database connection saturation on payment-service.\nslow_query scores 0.15: A slow query on the charges table.\ndeploy scores 0.00: A recent deploy regressed latency."
+      "reasoning_text": "overload scores 0.15: Database connection saturation on ledger-service.\nslow_query scores 0.15: A slow query on the charges table.\ndeploy scores 0.00: A recent deploy regressed latency."
     },
     {
       "id": 3606,
@@ -387,7 +387,7 @@
           "considered": [
             {
               "category": "overload",
-              "description": "Database connection saturation on payment-service.",
+              "description": "Database connection saturation on ledger-service.",
               "score": 0.15,
               "supporting_sources": [
                 "get_container_state"
@@ -407,7 +407,7 @@
           "failed_reads": [
             {
               "source": "query_prometheus",
-              "query": "p95 latency payment-service",
+              "query": "p95 latency ledger-service",
               "error": "Prometheus returned 503 Service Unavailable"
             }
           ],
@@ -422,12 +422,12 @@
   "approvals": [],
   "memory": {
     "incident_id": 36,
-    "service_name": "payment-service",
+    "service_name": "ledger-service",
     "root_cause_category": null,
     "status": "insufficient_evidence",
     "record": {
       "incident_id": 36,
-      "service": "payment-service",
+      "service": "ledger-service",
       "status": "insufficient_evidence",
       "symptoms": [],
       "root_cause": null,

@@ -99,7 +99,7 @@ def test_the_breakdown_records_what_the_prometheus_signal_rested_on():
 def test_a_latency_measure_never_changes_how_any_other_category_scores(category):
     hypothesis = Hypothesis(description="something else", category=category)
     base = [
-        _item("query_prometheus", {"status": "success", "text": "ServiceDown up==0 HighLatency p95 slow v18 timeout"}),
+        _item("query_prometheus", {"status": "success", "text": "ServiceDown up==0 HighLatency p95 slow r42 timeout"}),
         _item("query_loki", {"status": "success", "text": "traceback error rate 5xx timeout slow"}),
     ]
     with_measure = [{**base[0], "raw_data": {**base[0]["raw_data"], "latency_measure": SLOW_MEASURE}}, base[1]]

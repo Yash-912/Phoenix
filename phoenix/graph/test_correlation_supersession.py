@@ -15,7 +15,7 @@ ONSET = datetime(2026, 10, 5, 19, 9, 25, tzinfo=timezone.utc)
 
 def _marker(minutes_before_onset: float, image_tag: str = "same", config: dict | None = None, **fields) -> dict:
     when = ONSET - timedelta(minutes=minutes_before_onset)
-    return {"service": "payment-service", "timestamp": when.isoformat(), "image_tag": image_tag,
+    return {"service": "ledger-service", "timestamp": when.isoformat(), "image_tag": image_tag,
             "config": config or {}, "rolled_back_from": None, "git_commit": "x", **fields}
 
 
@@ -50,8 +50,8 @@ def test_a_config_value_replaced_by_a_later_value_is_superseded():
 
 
 def test_a_deploy_reverted_by_a_rollback_is_superseded():
-    bad = _marker(30, image_tag="v18")
-    good = _marker(20, image_tag="v17", rolled_back_from="bad.json")
+    bad = _marker(30, image_tag="r42")
+    good = _marker(20, image_tag="r41", rolled_back_from="bad.json")
 
     assert _verdicts(bad, good) == ["superseded", "before_incident"]
 
@@ -65,7 +65,7 @@ def test_a_later_marker_that_changes_something_else_does_not_supersede():
 
 
 def test_a_marker_that_still_sets_one_live_key_is_not_superseded():
-    both = _marker(30, image_tag="v18", config={"FLAG": "on"})
+    both = _marker(30, image_tag="r42", config={"FLAG": "on"})
     only_image = _marker(20, image_tag="v19")
 
     assert _verdicts(both, only_image) == ["before_incident", "before_incident"]
@@ -105,9 +105,9 @@ def test_the_marker_that_superseded_is_named():
 
 
 def test_a_redeploy_of_the_same_image_does_not_erase_the_marker_that_introduced_it():
-    """The regression was introduced by the first v18 marker; deploying v18 again changed nothing."""
-    first = _marker(30, image_tag="v18")
-    again = _marker(20, image_tag="v18")
+    """The regression was introduced by the first r42 marker; deploying r42 again changed nothing."""
+    first = _marker(30, image_tag="r42")
+    again = _marker(20, image_tag="r42")
 
     assert _verdicts(first, again) == ["before_incident", "before_incident"]
 

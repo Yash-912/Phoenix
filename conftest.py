@@ -1,6 +1,6 @@
 """Project-wide test isolation for deployment history.
 
-chaos.lib.deploy_tracker.write_deployment_marker writes to
+The lab's deployment tracker (under examples/lab) writes markers to
 PHOENIX_DEPLOYMENTS_ROOT (default: the repository's own deployments/
 directory -- the same one the live lab and a real investigation read from).
 Several tests call apply_deployment/apply_config directly without mocking
@@ -71,17 +71,17 @@ from pathlib import Path
 SAMPLE_REPO_FILES = Path(__file__).resolve().parent / "phoenix" / "tools" / "sample_repo"
 
 _SAMPLE_TEST_FILES = {
-    "phoenix/test_payment_service_charge.py": (
-        '"""Sample test that names the payment service file."""\n'
+    "phoenix/test_ledger_service_charge.py": (
+        '"""Sample test that names the ledger service file."""\n'
         "from pathlib import Path\n\n"
-        'APP_PATH = Path(__file__).resolve().parents[1] / "services" / "payment-service" / "app.py"\n\n\n'
+        'APP_PATH = Path(__file__).resolve().parents[1] / "services" / "ledger-service" / "app.py"\n\n\n'
         "def test_the_app_file_exists():\n"
         '    assert APP_PATH.name == "app.py"\n'
     ),
-    "phoenix/test_worker_service_cache.py": (
-        '"""Sample test that names the worker service file."""\n'
+    "phoenix/test_courier_service_cache.py": (
+        '"""Sample test that names the courier service file."""\n'
         "from pathlib import Path\n\n"
-        'APP_PATH = Path(__file__).resolve().parents[1] / "services" / "worker-service" / "app.py"\n\n\n'
+        'APP_PATH = Path(__file__).resolve().parents[1] / "services" / "courier-service" / "app.py"\n\n\n'
         "def test_the_app_file_exists():\n"
         '    assert APP_PATH.name == "app.py"\n'
     ),
@@ -158,7 +158,7 @@ def sample_repo(_sample_repo_template, tmp_path, monkeypatch, write_phoenix_conf
     """A fresh repository standing in for a user's clone, with three services configured against it.
 
     Every Tier 3 tool (read and write) takes its clone from the service's repo block, so
-    phoenix.yaml lists payment-service, worker-service and auth-service, each with its own folder
+    phoenix.yaml lists ledger-service, courier-service and passport-service, each with its own folder
     under services/ as the source folder. Nothing is pointed at the clone by patching a module:
     the tools are handed a RepoScope (see the sample_scope fixture). Only the folder the worktrees
     are made in is redirected, to a temporary folder, so a test never leaves one in the real temp dir.
@@ -171,16 +171,16 @@ def sample_repo(_sample_repo_template, tmp_path, monkeypatch, write_phoenix_conf
     monkeypatch.setattr(worktree_tool, "WORKTREE_PARENT", (tmp_path / "worktrees").resolve())
     write_phoenix_config({
         name: {"path": str(repo), "source_dir": f"services/{name}"}
-        for name in ("payment-service", "worker-service", "auth-service")
+        for name in ("ledger-service", "courier-service", "passport-service")
     })
     return repo
 
 
 @pytest.fixture
 def sample_scope(sample_repo):
-    """The RepoScope of payment-service on the sample clone, as the tools get it from phoenix.yaml."""
+    """The RepoScope of ledger-service on the sample clone, as the tools get it from phoenix.yaml."""
     from phoenix.tools import repo_tool
 
-    scope = repo_tool.scope_for_service("payment-service")
+    scope = repo_tool.scope_for_service("ledger-service")
     assert scope is not None and scope.root == sample_repo
     return scope

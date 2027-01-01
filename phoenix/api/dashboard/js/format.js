@@ -41,7 +41,7 @@ export function percent(value) {
   return Math.round(Math.min(1, Math.max(0, value)) * 100);
 }
 
-// WorkerServiceMemoryGrowth -> "Worker Service Memory Growth": a title that can wrap at its words.
+// CourierServiceMemoryGrowth -> "Courier Service Memory Growth": a title that can wrap at its words.
 export function splitWords(name) {
   return String(name).replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2");
 }

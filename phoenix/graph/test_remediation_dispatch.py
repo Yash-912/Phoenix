@@ -84,7 +84,7 @@ def test_a_deployment_rollback_with_the_wrong_number_of_arguments_is_refused_not
     monkeypatch.setattr(deployment_rollback, "rollback_deployment",
                         lambda *a: pytest.fail("a rollback with a version-shaped argument must not run"))
 
-    for args in ((), ("v17",), ("2", "3", "v17"), ("latest", "3", "extra")):
+    for args in ((), ("r41",), ("2", "3", "r41"), ("latest", "3", "extra")):
         result = dispatch("rollback_deployment", "orders", args, incident_id=9)
         assert result["status"] == "error"
 

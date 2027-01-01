@@ -5,7 +5,7 @@ from phoenix.graph.state import AgentState
 
 
 def _state(**overrides) -> AgentState:
-    return AgentState(incident_id=1, service_name="checkout-service", **overrides)
+    return AgentState(incident_id=1, service_name="cart-service", **overrides)
 
 
 def test_a_fresh_state_has_taken_no_action_and_acts_under_the_default_policy():

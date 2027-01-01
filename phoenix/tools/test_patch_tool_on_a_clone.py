@@ -13,7 +13,7 @@ import phoenix.tools.worktree_tool as worktree_tool
 
 pytestmark = pytest.mark.usefixtures("sample_repo")
 
-PAYMENT_APP = "services/payment-service/app.py"
+PAYMENT_APP = "services/ledger-service/app.py"
 
 
 def _git(repo, *args):
@@ -61,10 +61,10 @@ def test_a_diff_is_computed_against_the_base_branch_so_a_local_edit_cannot_ride_
 
 
 @pytest.mark.parametrize("bad", ["/etc/passwd", "C:/Windows/win.ini", "C:\\x.py", "\\\\server\\share\\x.py", "", "../outside.py",
-                                 "services/../../outside.py", ".git/config", ".env", "services/payment-service/.env"])
+                                 "services/../../outside.py", ".git/config", ".env", "services/ledger-service/.env"])
 def test_read_and_diff_refuse_absolute_traversing_and_secret_paths(sample_repo, sample_scope, bad):
     (sample_repo / ".env").write_text("TOKEN=abc\n", encoding="utf-8")
-    (sample_repo / "services" / "payment-service" / ".env").write_text("TOKEN=abc\n", encoding="utf-8")
+    (sample_repo / "services" / "ledger-service" / ".env").write_text("TOKEN=abc\n", encoding="utf-8")
     (sample_repo.parent / "outside.py").write_text("x = 1\n", encoding="utf-8")
 
     assert patch_tool.read_committed(sample_scope, bad)["status"] == "error"
@@ -83,28 +83,28 @@ def test_a_committed_credential_file_is_refused_even_though_git_has_it(sample_re
 def test_a_link_out_of_the_clone_is_refused(tmp_path, sample_repo, sample_scope):
     outside = tmp_path / "outside_secret.py"
     outside.write_text("secret = 1\n", encoding="utf-8")
-    link = sample_repo / "services" / "payment-service" / "escape.py"
+    link = sample_repo / "services" / "ledger-service" / "escape.py"
     try:
         link.symlink_to(outside)
     except (OSError, NotImplementedError):
         pytest.skip("symlinks are not available here")
 
-    assert patch_tool.generate_patch(sample_scope, "services/payment-service/escape.py", "x = 1\n")["status"] == "error"
-    assert patch_tool.read_committed(sample_scope, "services/payment-service/escape.py")["status"] == "error"
+    assert patch_tool.generate_patch(sample_scope, "services/ledger-service/escape.py", "x = 1\n")["status"] == "error"
+    assert patch_tool.read_committed(sample_scope, "services/ledger-service/escape.py")["status"] == "error"
 
 
 def test_a_base_branch_that_is_not_plain_never_reaches_git(monkeypatch, sample_repo):
     monkeypatch.setattr(subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(AssertionError("git ran")))
-    scope = repo_tool.RepoScope(sample_repo, "services/payment-service", "--output=/tmp/x")
+    scope = repo_tool.RepoScope(sample_repo, "services/ledger-service", "--output=/tmp/x")
 
     assert patch_tool.read_committed(scope, PAYMENT_APP)["status"] == "error"
 
 
 def test_a_file_the_base_branch_does_not_have_is_refused(sample_repo, sample_scope):
     """Untracked on the base branch: there is nothing to diff against, so nothing to patch."""
-    (sample_repo / "services" / "payment-service" / "new_untracked.py").write_text("x = 1\n", encoding="utf-8")
+    (sample_repo / "services" / "ledger-service" / "new_untracked.py").write_text("x = 1\n", encoding="utf-8")
 
-    result = patch_tool.generate_patch(sample_scope, "services/payment-service/new_untracked.py", "x = 2\n")
+    result = patch_tool.generate_patch(sample_scope, "services/ledger-service/new_untracked.py", "x = 2\n")
 
     assert result["status"] == "error"
     assert "not tracked" in result["error"]

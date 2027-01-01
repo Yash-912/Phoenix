@@ -20,7 +20,7 @@ from phoenix.graph.state import AgentState
 
 pytestmark = pytest.mark.usefixtures("sample_repo")
 
-SERVICE = "payment-service"
+SERVICE = "ledger-service"
 
 
 def _state(**overrides) -> AgentState:
@@ -100,7 +100,7 @@ def test_a_found_defect_hands_off_to_patch_generator(monkeypatch):
         tier3_nodes, "decide_defect",
         lambda *a: DefectDecision(
             CodeDefect(
-                defect_found=True, file_path="services/payment-service/app.py", function_name="_find_charge_slow",
+                defect_found=True, file_path="services/ledger-service/app.py", function_name="_find_charge_slow",
                 description="full table scan", fix_approach="use an indexed lookup", confidence_rationale="evidence supports it",
             ),
             0,
@@ -112,7 +112,7 @@ def test_a_found_defect_hands_off_to_patch_generator(monkeypatch):
     update = _update(command)
 
     assert command.goto == "patch_generator"
-    assert update["tier3_defect"]["file_path"] == "services/payment-service/app.py"
+    assert update["tier3_defect"]["file_path"] == "services/ledger-service/app.py"
 
 
 # --- patch_generator_node ------------------------------------------------
@@ -145,7 +145,7 @@ def test_llm_produces_no_usable_patch_proposal(monkeypatch):
     monkeypatch.setattr(tier3_nodes, "decide_patch", lambda *a: PatchDecision(None, 3))
     monkeypatch.setattr(tier3_nodes, "record_audit", lambda *a, **k: None)
     state = _state(tier3_defect={
-        "defect_found": True, "file_path": "services/payment-service/app.py", "function_name": "_find_charge_slow",
+        "defect_found": True, "file_path": "services/ledger-service/app.py", "function_name": "_find_charge_slow",
         "description": "x", "fix_approach": "y",
     })
 
@@ -160,13 +160,13 @@ def test_model_proposes_a_chaos_toggle_change_instead_of_the_defect(monkeypatch)
     SLOW_QUERY rather than touching the query implementation."""
     from phoenix.tools import patch_tool
 
-    current = patch_tool.read_committed(_scope(), "services/payment-service/app.py")["content"]
+    current = patch_tool.read_committed(_scope(), "services/ledger-service/app.py")["content"]
     sabotage = current.replace("SLOW_QUERY = False", "SLOW_QUERY = True")
 
     monkeypatch.setattr(tier3_nodes, "decide_patch", lambda *a: PatchDecision(PatchProposal(new_content=sabotage, rationale="flip the flag", target_function="_find_charge_slow"), 3))
     monkeypatch.setattr(tier3_nodes, "record_audit", lambda *a, **k: None)
     state = _state(tier3_defect={
-        "defect_found": True, "file_path": "services/payment-service/app.py", "function_name": "_find_charge_slow",
+        "defect_found": True, "file_path": "services/ledger-service/app.py", "function_name": "_find_charge_slow",
         "description": "slow query", "fix_approach": "fix it",
     })
 
@@ -181,7 +181,7 @@ def test_model_proposes_a_chaos_toggle_change_instead_of_the_defect(monkeypatch)
 def test_a_minimal_in_scope_patch_proceeds_to_the_validator(monkeypatch):
     from phoenix.tools import patch_tool
 
-    current = patch_tool.read_committed(_scope(), "services/payment-service/app.py")["content"]
+    current = patch_tool.read_committed(_scope(), "services/ledger-service/app.py")["content"]
     fixed = current.replace(
         'cur.execute("SELECT order_id, amount, status FROM charges")',
         'cur.execute("SELECT amount, status FROM charges WHERE order_id = %s", (order_id,))',
@@ -191,7 +191,7 @@ def test_a_minimal_in_scope_patch_proceeds_to_the_validator(monkeypatch):
     monkeypatch.setattr(tier3_nodes, "decide_patch", lambda *a: PatchDecision(PatchProposal(new_content=fixed, rationale="use the indexed lookup", target_function="_find_charge_slow"), 3))
     monkeypatch.setattr(tier3_nodes, "record_audit", lambda *a, **k: None)
     state = _state(tier3_defect={
-        "defect_found": True, "file_path": "services/payment-service/app.py", "function_name": "_find_charge_slow",
+        "defect_found": True, "file_path": "services/ledger-service/app.py", "function_name": "_find_charge_slow",
         "description": "slow query", "fix_approach": "fix it",
     })
 
@@ -208,7 +208,7 @@ def test_a_minimal_in_scope_patch_proceeds_to_the_validator(monkeypatch):
 
 def _candidate_state(**overrides):
     fields = {"patch_candidate": {
-        "file_path": "services/payment-service/app.py",
+        "file_path": "services/ledger-service/app.py",
         "new_content": "x = 1\n",
         "diff": "@@ -1 +1 @@\n-old\n+new\n",
         "changed_lines": 2,
@@ -256,7 +256,7 @@ def test_a_diff_touching_more_than_one_file_is_rejected(monkeypatch):
     monkeypatch.setattr(tier3_nodes.worktree_tool, "commit_patch", lambda *a: {"status": "ok", "commit_sha": "a" * 40})
     monkeypatch.setattr(
         tier3_nodes.worktree_tool, "diff_against_base",
-        lambda *a, **k: {"status": "ok", "diff": "...", "changed_files": ["services/payment-service/app.py", "services/worker-service/app.py"]},
+        lambda *a, **k: {"status": "ok", "diff": "...", "changed_files": ["services/ledger-service/app.py", "services/courier-service/app.py"]},
     )
     discarded = []
     monkeypatch.setattr(tier3_nodes.worktree_tool, "discard_worktree", lambda s, p, b: discarded.append((p, b)))
@@ -278,7 +278,7 @@ def test_failing_tests_reject_the_patch(monkeypatch):
     monkeypatch.setattr(tier3_nodes.worktree_tool, "commit_patch", lambda *a: {"status": "ok", "commit_sha": "a" * 40})
     monkeypatch.setattr(
         tier3_nodes.worktree_tool, "diff_against_base",
-        lambda *a, **k: {"status": "ok", "diff": "@@ -1 +1 @@\n-a\n+b\n", "changed_files": ["services/payment-service/app.py"]},
+        lambda *a, **k: {"status": "ok", "diff": "@@ -1 +1 @@\n-a\n+b\n", "changed_files": ["services/ledger-service/app.py"]},
     )
     monkeypatch.setattr(tier3_nodes.patch_tool, "validate_patch_scope", lambda *a, **k: (True, "ok"))
     monkeypatch.setattr(tier3_nodes.test_runner_tool, "run_tests", lambda *a: {"status": "failed", "returncode": 1, "stdout": "2 failed"})
@@ -303,7 +303,7 @@ def test_failing_lint_rejects_the_patch(monkeypatch):
     monkeypatch.setattr(tier3_nodes.worktree_tool, "commit_patch", lambda *a: {"status": "ok", "commit_sha": "a" * 40})
     monkeypatch.setattr(
         tier3_nodes.worktree_tool, "diff_against_base",
-        lambda *a, **k: {"status": "ok", "diff": "@@ -1 +1 @@\n-a\n+b\n", "changed_files": ["services/payment-service/app.py"]},
+        lambda *a, **k: {"status": "ok", "diff": "@@ -1 +1 @@\n-a\n+b\n", "changed_files": ["services/ledger-service/app.py"]},
     )
     monkeypatch.setattr(tier3_nodes.patch_tool, "validate_patch_scope", lambda *a, **k: (True, "ok"))
     monkeypatch.setattr(tier3_nodes.test_runner_tool, "run_tests", lambda *a: {"status": "ok", "returncode": 0})
@@ -328,7 +328,7 @@ def test_a_fully_passing_patch_pushes_and_hands_off_to_pr_opener(monkeypatch):
     monkeypatch.setattr(tier3_nodes.worktree_tool, "commit_patch", lambda *a: {"status": "ok", "commit_sha": "a" * 40})
     monkeypatch.setattr(
         tier3_nodes.worktree_tool, "diff_against_base",
-        lambda *a, **k: {"status": "ok", "diff": "@@ -1 +1 @@\n-a\n+b\n", "changed_files": ["services/payment-service/app.py"]},
+        lambda *a, **k: {"status": "ok", "diff": "@@ -1 +1 @@\n-a\n+b\n", "changed_files": ["services/ledger-service/app.py"]},
     )
     monkeypatch.setattr(tier3_nodes.patch_tool, "validate_patch_scope", lambda *a, **k: (True, "ok"))
     monkeypatch.setattr(tier3_nodes.test_runner_tool, "run_tests", lambda *a: {"status": "ok", "returncode": 0})
@@ -368,7 +368,7 @@ def test_pr_creation_failure_is_recorded_not_hidden(monkeypatch):
     monkeypatch.setattr(tier3_nodes, "record_audit", lambda *a, **k: None)
     state = _state(
         patch_validation={"scope_ok": True, "applied": True, "tests_passed": True, "lint_passed": True, "diff_valid": True, "commit_sha": "a" * 40},
-        patch_candidate={"file_path": "services/payment-service/app.py", "rationale": "fix", "changed_lines": 2, "hunks": 1},
+        patch_candidate={"file_path": "services/ledger-service/app.py", "rationale": "fix", "changed_lines": 2, "hunks": 1},
         worktree_branch="phoenix/test-x", worktree_path="/fake/path",
     )
 
@@ -389,7 +389,7 @@ def test_pr_opener_never_fabricates_success_and_never_merges(monkeypatch):
     monkeypatch.setattr(tier3_nodes, "record_audit", lambda *a, **k: None)
     state = _state(
         patch_validation={"scope_ok": True, "applied": True, "tests_passed": True, "lint_passed": True, "diff_valid": True, "commit_sha": "a" * 40},
-        patch_candidate={"file_path": "services/payment-service/app.py", "rationale": "fix", "changed_lines": 2, "hunks": 1},
+        patch_candidate={"file_path": "services/ledger-service/app.py", "rationale": "fix", "changed_lines": 2, "hunks": 1},
         worktree_branch="phoenix/test-x", worktree_path="/fake/path",
     )
 
@@ -420,7 +420,7 @@ def _no_open_duplicate_by_default(monkeypatch):
 
 
 EXISTING = {"number": 25, "url": "https://github.com/Yash-912/Phoenix/pull/25", "branch": "phoenix/older"}
-FINAL_DIFF = "diff --git a/services/payment-service/app.py b/services/payment-service/app.py\n@@ -1 +1 @@\n-a\n+b\n"
+FINAL_DIFF = "diff --git a/services/ledger-service/app.py b/services/ledger-service/app.py\n@@ -1 +1 @@\n-a\n+b\n"
 
 
 def _opener_state():
@@ -428,7 +428,7 @@ def _opener_state():
         incident_id=9,
         patch_validation={"scope_ok": True, "applied": True, "tests_passed": True, "lint_passed": True,
                           "diff_valid": True, "commit_sha": "a" * 40, "final_diff": FINAL_DIFF},
-        patch_candidate={"file_path": "services/payment-service/app.py", "rationale": "fix", "changed_lines": 2, "hunks": 1},
+        patch_candidate={"file_path": "services/ledger-service/app.py", "rationale": "fix", "changed_lines": 2, "hunks": 1},
         worktree_branch="phoenix/test-x", worktree_path="/fake/path",
     )
 
@@ -545,7 +545,7 @@ def test_no_merge_or_direct_main_push_capability_exists_anywhere_in_tier3():
 
 def _defect_state():
     return _state(tier3_defect={
-        "defect_found": True, "file_path": "services/payment-service/app.py", "function_name": "_find_charge_slow",
+        "defect_found": True, "file_path": "services/ledger-service/app.py", "function_name": "_find_charge_slow",
         "description": "slow query", "fix_approach": "fix it",
     })
 
@@ -553,7 +553,7 @@ def _defect_state():
 def _sabotage_and_fix():
     from phoenix.tools import patch_tool
 
-    current = patch_tool.read_committed(_scope(), "services/payment-service/app.py")["content"]
+    current = patch_tool.read_committed(_scope(), "services/ledger-service/app.py")["content"]
     sabotage = current.replace("SLOW_QUERY = False", "SLOW_QUERY = True")
     fixed = current.replace(
         'cur.execute("SELECT order_id, amount, status FROM charges")',
@@ -615,7 +615,7 @@ def test_a_patch_rejected_on_every_attempt_escalates_after_the_attempt_cap(monke
 def _real_app_source():
     from phoenix.tools import patch_tool
 
-    return patch_tool.read_committed(_scope(), "services/payment-service/app.py")["content"]
+    return patch_tool.read_committed(_scope(), "services/ledger-service/app.py")["content"]
 
 
 def test_the_patch_generator_is_handed_the_investigations_target(monkeypatch):
@@ -632,7 +632,7 @@ def test_the_patch_generator_is_handed_the_investigations_target(monkeypatch):
     tier3_nodes.patch_generator_node(_defect_state())
 
     target = seen[0]
-    assert target.target_file == "services/payment-service/app.py"
+    assert target.target_file == "services/ledger-service/app.py"
     assert target.target_function == "_find_charge_slow"
     assert target.defect_summary == "slow query"
     assert target.required_change == "fix it"
@@ -645,7 +645,7 @@ def test_a_defect_without_a_named_function_escalates_before_any_patch_is_request
     monkeypatch.setattr(tier3_nodes, "decide_patch", lambda *a: requested.append(a))
     monkeypatch.setattr(tier3_nodes, "record_audit", lambda *a, **k: None)
     state = _state(tier3_defect={
-        "defect_found": True, "file_path": "services/payment-service/app.py", "function_name": None,
+        "defect_found": True, "file_path": "services/ledger-service/app.py", "function_name": None,
         "description": "x", "fix_approach": "y",
     })
 
@@ -663,7 +663,7 @@ def test_a_named_function_that_is_not_in_the_file_escalates_before_any_patch_is_
     monkeypatch.setattr(tier3_nodes, "decide_patch", lambda *a: requested.append(a))
     monkeypatch.setattr(tier3_nodes, "record_audit", lambda *a, **k: None)
     state = _state(tier3_defect={
-        "defect_found": True, "file_path": "services/payment-service/app.py", "function_name": "no_such_function",
+        "defect_found": True, "file_path": "services/ledger-service/app.py", "function_name": "no_such_function",
         "description": "x", "fix_approach": "y",
     })
 
@@ -751,7 +751,7 @@ def test_the_validator_rechecks_the_committed_diff_against_the_same_target(monke
     monkeypatch.setattr(tier3_nodes.worktree_tool, "commit_patch", lambda *a: {"status": "ok", "commit_sha": "a" * 40})
     monkeypatch.setattr(
         tier3_nodes.worktree_tool, "diff_against_base",
-        lambda *a, **k: {"status": "ok", "diff": "@@ -1 +1 @@\n-a\n+b\n", "changed_files": ["services/payment-service/app.py"]},
+        lambda *a, **k: {"status": "ok", "diff": "@@ -1 +1 @@\n-a\n+b\n", "changed_files": ["services/ledger-service/app.py"]},
     )
     monkeypatch.setattr(tier3_nodes.patch_tool, "validate_patch_scope", capturing_scope)
     monkeypatch.setattr(tier3_nodes.test_runner_tool, "run_tests", lambda *a: {"status": "failed", "returncode": 1})
@@ -774,7 +774,7 @@ def test_the_validator_fails_closed_when_the_candidate_carries_no_target(monkeyp
     monkeypatch.setattr(tier3_nodes.worktree_tool, "commit_patch", lambda *a: {"status": "ok", "commit_sha": "a" * 40})
     monkeypatch.setattr(
         tier3_nodes.worktree_tool, "diff_against_base",
-        lambda *a, **k: {"status": "ok", "diff": "@@ -1 +1 @@\n-a\n+b\n", "changed_files": ["services/payment-service/app.py"]},
+        lambda *a, **k: {"status": "ok", "diff": "@@ -1 +1 @@\n-a\n+b\n", "changed_files": ["services/ledger-service/app.py"]},
     )
     monkeypatch.setattr(tier3_nodes.worktree_tool, "discard_worktree", lambda s, p, b: discarded.append((p, b)))
     monkeypatch.setattr(tier3_nodes, "record_audit", lambda *a, **k: None)
@@ -929,7 +929,7 @@ def test_the_pushed_branch_is_audited_at_the_moment_of_the_push(monkeypatch):
     monkeypatch.setattr(tier3_nodes.worktree_tool, "commit_patch", lambda *a: {"status": "ok", "commit_sha": "a" * 40})
     monkeypatch.setattr(
         tier3_nodes.worktree_tool, "diff_against_base",
-        lambda *a, **k: {"status": "ok", "diff": "@@ -1 +1 @@\n-a\n+b\n", "changed_files": ["services/payment-service/app.py"]},
+        lambda *a, **k: {"status": "ok", "diff": "@@ -1 +1 @@\n-a\n+b\n", "changed_files": ["services/ledger-service/app.py"]},
     )
     monkeypatch.setattr(tier3_nodes.patch_tool, "validate_patch_scope", lambda *a, **k: (True, "ok"))
     monkeypatch.setattr(tier3_nodes.test_runner_tool, "run_tests", lambda *a: {"status": "ok", "returncode": 0})

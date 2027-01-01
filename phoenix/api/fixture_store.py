@@ -50,7 +50,7 @@ def long_incident(passes: int = 60) -> dict:
     Not a fixture file: it exists to check that a long trace stays fast, bounded and
     readable. Every pass reads two sources, scores two hypotheses and routes back for more.
     """
-    base = {"id": 900, "service_name": "checkout-service", "alertname": "HighErrorRate", "severity": "critical", "status": "active",
+    base = {"id": 900, "service_name": "cart-service", "alertname": "HighErrorRate", "severity": "critical", "status": "active",
             "first_seen_at": "2026-10-30T10:00:00+00:00", "last_seen_at": "2026-10-30T12:00:00+00:00", "alert_count": 3}
     evidence, hypotheses, audit = [], [], []
     for n in range(1, passes + 1):

@@ -49,6 +49,6 @@ def test_a_transport_failure_still_reports_just_the_exception(monkeypatch):
     ids=["str", "zero", "negative", "too-large", "float", "bool", "none"],
 )
 def test_a_minutes_value_that_is_not_a_sane_int_is_refused_without_allocating(bad):
-    result = loki_tool.query_loki('{container="checkout-service"}', minutes=bad)
+    result = loki_tool.query_loki('{container="cart-service"}', minutes=bad)
 
     assert result == {"status": "error", "error": f"invalid minutes: {bad!r}"}

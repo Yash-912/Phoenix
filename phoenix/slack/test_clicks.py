@@ -26,8 +26,8 @@ CONFIG = load_config({
 })
 
 APPROVAL = {
-    "id": 7, "incident_id": 12, "service_name": "checkout-service", "action": "rollback_deployment",
-    "container": "checkout-service", "args": ["v17"], "tier": 2, "incident_summary": "bad_deploy",
+    "id": 7, "incident_id": 12, "service_name": "cart-service", "action": "rollback_deployment",
+    "container": "cart-service", "args": ["r41"], "tier": 2, "incident_summary": "bad_deploy",
     "evidence": [], "expires_at": "2026-11-01T12:15:00+00:00",
 }
 PENDING_BLOCKS = messages.pending_message(APPROVAL, CONFIG.dashboard_url)["blocks"]

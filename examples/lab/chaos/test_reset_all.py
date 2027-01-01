@@ -82,7 +82,7 @@ def test_a_failed_checkout_redeploy_is_reported_and_does_not_stop_the_rest(monke
 
 from datetime import datetime, timedelta, timezone
 
-from chaos.lib import deploy_tracker
+from examples.lab.chaos.lib import deploy_tracker
 from phoenix.graph import correlation
 
 

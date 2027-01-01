@@ -30,8 +30,8 @@ from phoenix.graph.state import AgentState
 
 pytestmark = pytest.mark.usefixtures("sample_repo")
 
-SERVICE = "payment-service"
-APP = "services/payment-service/app.py"
+SERVICE = "ledger-service"
+APP = "services/ledger-service/app.py"
 REAL_RUN = subprocess.run
 
 
@@ -137,7 +137,7 @@ def test_a_patch_is_tested_in_a_worktree_and_opened_as_a_pull_request_against_th
     assert validated.goto == "pr_opener", validated.update
     update = validated.update
     branch = update["worktree_branch"]
-    assert branch.startswith("phoenix/tier3-incident-3-payment-service-")
+    assert branch.startswith("phoenix/tier3-incident-3-ledger-service-")
 
     # the patch was written only in a worktree outside the clone, and pushed from there to origin
     assert Path(update["worktree_path"]).parent == worktree_tool.WORKTREE_PARENT

@@ -68,9 +68,9 @@ def test_every_outcome_the_fixes_added_has_a_label():
 
 def test_the_rollback_incident_reads_start_to_finish_in_the_narrative():
     text = " ".join(trace(33)["narrative"])
-    assert "HighErrorRate on checkout-service" in text
-    assert "v18" in text
-    assert "tester approved rollback_deployment on checkout-service via api" in text
+    assert "HighErrorRate on cart-service" in text
+    assert "r42" in text
+    assert "tester approved rollback_deployment on cart-service via api" in text
     assert "Verification passed" in text
 
 
@@ -154,7 +154,7 @@ def test_a_pending_request_past_its_deadline_cannot_be_decided():
 def test_a_denied_request_names_who_denied_it_and_the_run_escalated():
     t = trace(37)
     assert "tester denied rollback_config" in " ".join(t["narrative"])
-    assert t["stop_reason"] == "tester denied rollback_config on auth-service"
+    assert t["stop_reason"] == "tester denied rollback_config on passport-service"
     assert t["incident"]["outcome"]["key"] == "escalated"
 
 

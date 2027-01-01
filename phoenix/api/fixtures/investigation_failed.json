@@ -2,8 +2,8 @@
   "_provenance": "Shaped from the Gate 0 run dumps, not exported from a database. Row shapes follow phoenix/db/init/001-008 and the detail objects follow the graph's record_audit calls. Reasoning text is copied from real runs where a run had it; evidence rows, hypothesis rows and detail objects were composed to match the code because the dumps do not hold them.",
   "incident": {
     "id": 42,
-    "service_name": "worker-service",
-    "alertname": "WorkerServiceMemoryGrowth",
+    "service_name": "courier-service",
+    "alertname": "CourierServiceMemoryGrowth",
     "severity": "high",
     "status": "active",
     "first_seen_at": "2026-10-30T20:35:00+00:00",
@@ -17,10 +17,10 @@
       "source": "query_prometheus",
       "iteration": 1,
       "collected_at": "2026-10-30T20:35:24+00:00",
-      "summary": "worker-service working set rising",
+      "summary": "courier-service working set rising",
       "raw_data": {
         "status": "ok",
-        "service": "worker-service",
+        "service": "courier-service",
         "memory_trend": {
           "rising": true
         }

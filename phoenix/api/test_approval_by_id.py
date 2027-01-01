@@ -24,9 +24,9 @@ NOW = datetime.now(timezone.utc)
 
 def _row(approval_id=7, **changes):
     row = {
-        "id": approval_id, "incident_id": 12, "service_name": "checkout-service",
-        "action": "rollback_deployment", "container": "checkout-service", "args": ["v17"], "tier": 2,
-        "status": "pending", "incident_summary": "bad_deploy: v18 raised the 5xx rate",
+        "id": approval_id, "incident_id": 12, "service_name": "cart-service",
+        "action": "rollback_deployment", "container": "cart-service", "args": ["r41"], "tier": 2,
+        "status": "pending", "incident_summary": "bad_deploy: r42 raised the 5xx rate",
         "plan_reasoning": "roll back to the last good artifact",
         "evidence": [{"source": "loki", "iteration": 1, "summary": "KeyError in the checkout handler"}],
         "requested_at": NOW - timedelta(minutes=5), "expires_at": NOW + timedelta(minutes=10),
@@ -87,13 +87,13 @@ def test_a_decided_request_says_who_decided_it_how_and_when(client, status, who,
 
 
 def test_the_incident_and_service_come_with_the_approval(client):
-    client.rows[7] = _row(incident_id=33, service_name="auth-service")
+    client.rows[7] = _row(incident_id=33, service_name="passport-service")
 
     body = _get(client).json()["approval"]
 
-    assert body["incident_id"] == 33 and body["service_name"] == "auth-service"
-    assert body["action"] == "rollback_deployment" and body["container"] == "checkout-service"
-    assert body["tier"] == 2 and body["args"] == ["v17"]
+    assert body["incident_id"] == 33 and body["service_name"] == "passport-service"
+    assert body["action"] == "rollback_deployment" and body["container"] == "cart-service"
+    assert body["tier"] == 2 and body["args"] == ["r41"]
 
 
 def test_the_shape_matches_what_the_pending_list_returns_for_the_same_row(client, monkeypatch):

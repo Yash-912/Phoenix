@@ -3,11 +3,10 @@ verification or the health tool, and no verification URL defaults to localhost.
 
 Two scans, and neither skips a file quietly:
 
-1. The strict modules (the prompts, the policy, verification, the health tool and the
-   rest of the incident path) are scanned with no exemption at all.
-2. Every other non-test module of the graph and the tools is scanned too. The few that
-   still hold lab data are named in DEFERRED with the ticket that removes the data, and
-   a test fails when an entry has nothing left to defer, so the list can only shrink.
+1. The strict modules (the prompts, the policy, verification, the scoring, the health tool
+   and the rest of the incident path) are scanned with no exemption at all.
+2. Every other non-test module of the graph and the tools is scanned too, with no exemption
+   either, so a new module cannot bring a lab name back. There is no deferred list any more.
 """
 
 import re
@@ -40,6 +39,7 @@ STRICT = (
     "graph/investigation.py",
     "graph/symptom.py",
     "graph/tier3_nodes.py",
+    "graph/scoring.py",
     "tools/health_tool.py",
     "tools/docker_tool.py",
     "tools/prometheus_tool.py",
@@ -52,12 +52,6 @@ STRICT = (
 
 # Where verification looks: no localhost default may sit in these.
 NO_LOCAL_DEFAULTS = ("graph/verification.py", "tools/health_tool.py", "graph/remediation_policy.py")
-
-# Module -> (what it still holds, the ticket that removes it). Nothing else is exempt.
-DEFERRED = {
-    "graph/scoring.py": ("v17 and v18 as deploy keywords", "ticket 22: contract, with the scoring decision"),
-}
-
 
 def _modules():
     for folder in ("graph", "tools"):
@@ -73,7 +67,7 @@ def _text(rel):
 
 def test_the_scan_sees_the_modules_it_claims_to_guard():
     seen = {rel for rel, _ in _modules()}
-    assert set(STRICT) | set(DEFERRED) | set(NO_LOCAL_DEFAULTS) <= seen
+    assert set(STRICT) | set(NO_LOCAL_DEFAULTS) <= seen
 
 
 def test_the_strict_modules_name_no_lab_service_port_or_version():
@@ -81,20 +75,15 @@ def test_the_strict_modules_name_no_lab_service_port_or_version():
     assert {rel: hits for rel, hits in offenders.items() if hits} == {}
 
 
-def test_every_other_module_is_clean_or_deferred_by_name():
+def test_every_other_module_is_clean():
     offenders = {}
     for rel, text in _modules():
-        if rel in STRICT or rel in DEFERRED:
+        if rel in STRICT:
             continue
         hits = sorted(set(LAB_REFERENCE.findall(text)))
         if hits:
             offenders[rel] = hits
     assert offenders == {}
-
-
-def test_every_deferred_module_still_holds_what_it_defers():
-    stale = [rel for rel in DEFERRED if not LAB_REFERENCE.search(_text(rel))]
-    assert stale == [], f"remove from DEFERRED, its data is gone: {stale}"
 
 
 def test_no_verification_url_defaults_to_localhost():

@@ -39,9 +39,9 @@ import os
 import subprocess
 from pathlib import Path
 
-from chaos.lib.deploy_tracker import write_deployment_marker
+from examples.lab.chaos.lib.deploy_tracker import write_deployment_marker
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+REPO_ROOT = Path(__file__).resolve().parents[4]
 COMPOSE_FILE = REPO_ROOT / "examples" / "lab" / "docker-compose.yml"
 
 # The lab's compose project, named rather than derived from the directory. Every

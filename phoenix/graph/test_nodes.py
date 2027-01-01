@@ -20,10 +20,10 @@ from phoenix.graph import remediation_dispatch as dispatch
 from phoenix.graph.schemas import DiagnoserOutput, Hypothesis, ScoredHypothesis
 from phoenix.graph.state import AgentState
 
-SERVICE = "checkout-service"
+SERVICE = "cart-service"
 
-CRASH = Hypothesis(description="checkout-service is crash looping", category="crash")
-DEPLOY = Hypothesis(description="the v18 rollout broke checkout-service", category="deploy")
+CRASH = Hypothesis(description="cart-service is crash looping", category="crash")
+DEPLOY = Hypothesis(description="the r42 rollout broke cart-service", category="deploy")
 PROPOSED = [CRASH, DEPLOY]
 
 CRASH_EVIDENCE = [
@@ -37,16 +37,16 @@ CRASH_EVIDENCE = [
 
 DEPLOY_EVIDENCE = [
     {"iteration": 1, "source": "get_recent_deployments", "collected_at": "2026-01-01T00:00:00+00:00",
-     "summary": "get_recent_deployments({'service_name': 'checkout-service'})",
-     "raw_data": {"status": "success", "text": "image checkout:v18, rollout complete"}},
+     "summary": "get_recent_deployments({'service_name': 'cart-service'})",
+     "raw_data": {"status": "success", "text": "image checkout:r42, rollout complete"}},
     {"iteration": 1, "source": "inspect_health", "collected_at": "2026-01-01T00:00:00+00:00",
-     "summary": "inspect_health({'service_name': 'checkout-service'})",
+     "summary": "inspect_health({'service_name': 'cart-service'})",
      "raw_data": {"status": "success", "text": "readiness probe failing, cpu at 98%"}},
 ]
 
 HEALTH_EVIDENCE = [
     {"iteration": 1, "source": "inspect_health", "collected_at": "2026-01-01T00:00:00+00:00",
-     "summary": "inspect_health({'service_name': 'checkout-service'})",
+     "summary": "inspect_health({'service_name': 'cart-service'})",
      "raw_data": {"status": "success", "text": "readiness probe failing, cpu at 98%"}},
 ]
 
@@ -371,7 +371,7 @@ def test_a_tool_name_alone_never_retires_a_request(monkeypatch):
     deployments = [
         {"iteration": 1, "source": "get_recent_deployments",
          "collected_at": "2026-01-01T00:00:00+00:00",
-         "summary": "get_recent_deployments({'service_name': 'checkout-service'})",
+         "summary": "get_recent_deployments({'service_name': 'cart-service'})",
          "raw_data": {"status": "success", "text": "no deployment markers found"}},
     ]
 
@@ -392,7 +392,7 @@ def test_a_failed_reads_error_text_never_retires_a_request(monkeypatch):
     failed = [
         {"iteration": 1, "source": "get_recent_deployments",
          "collected_at": "2026-01-01T00:00:00+00:00",
-         "summary": "get_recent_deployments({'service_name': 'checkout-service'})",
+         "summary": "get_recent_deployments({'service_name': 'cart-service'})",
          "raw_data": {"status": "error",
                       "error": "recent deployments and what version is running: Connection refused"}},
     ]
@@ -455,7 +455,7 @@ def test_a_request_retires_only_against_whole_words(monkeypatch):
     container = [
         {"iteration": 1, "source": "get_container_state",
          "collected_at": "2026-01-01T00:00:00+00:00",
-         "summary": "get_container_state({'container_name': 'checkout-service'})",
+         "summary": "get_container_state({'container_name': 'cart-service'})",
          "raw_data": {"status": "success", "text": "exited normally, code 0"}},
     ]
 

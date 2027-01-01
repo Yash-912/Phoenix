@@ -29,10 +29,10 @@ CONFIG = load_config({
 
 def _approval(approval_id=7, **changes):
     row = {
-        "id": approval_id, "incident_id": 12, "service_name": "checkout-service",
-        "action": "rollback_deployment", "container": "checkout-service", "args": ["v17"], "tier": 2,
+        "id": approval_id, "incident_id": 12, "service_name": "cart-service",
+        "action": "rollback_deployment", "container": "cart-service", "args": ["r41"], "tier": 2,
         "status": "pending", "can_decide": True, "overdue": False,
-        "incident_summary": "bad_deploy: v18 raised the 5xx rate", "plan_reasoning": "",
+        "incident_summary": "bad_deploy: r42 raised the 5xx rate", "plan_reasoning": "",
         "evidence": [{"source": "loki", "iteration": 1, "summary": "KeyError in checkout"}],
         "requested_at": "2026-11-01T12:00:00+00:00", "expires_at": "2026-11-01T12:15:00+00:00",
         "decided_at": None, "decided_by": None, "decision_channel": None,
@@ -149,8 +149,8 @@ def test_the_closed_message_keeps_the_header_the_diagnosis_and_the_link():
     _settle(Api([_decided()]), Store(7), slack)
 
     body = str(slack.updates[0]["blocks"])
-    assert "Approval needed: rollback_deployment on checkout-service" in body
-    assert "bad_deploy: v18 raised the 5xx rate" in body
+    assert "Approval needed: rollback_deployment on cart-service" in body
+    assert "bad_deploy: r42 raised the 5xx rate" in body
     assert "https://phoenix.example.com/dashboard/#/incidents/12" in body
 
 

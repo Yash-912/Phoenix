@@ -2,7 +2,7 @@
   "_provenance": "Shaped from the Gate 0 run dumps, not exported from a database. Row shapes follow phoenix/db/init/001-008 and the detail objects follow the graph's record_audit calls. Reasoning text is copied from real runs where a run had it; evidence rows, hypothesis rows and detail objects were composed to match the code because the dumps do not hold them.",
   "incident": {
     "id": 39,
-    "service_name": "auth-service",
+    "service_name": "passport-service",
     "alertname": "HighErrorRate",
     "severity": "critical",
     "status": "active",
@@ -17,10 +17,10 @@
       "source": "query_prometheus",
       "iteration": 1,
       "collected_at": "2026-10-30T18:55:24+00:00",
-      "summary": "auth-service 5xx ratio 39%",
+      "summary": "passport-service 5xx ratio 39%",
       "raw_data": {
         "status": "ok",
-        "service": "auth-service",
+        "service": "passport-service",
         "error_ratio": 0.39
       }
     },
@@ -149,7 +149,7 @@
       "detail": {
         "approval_id": 15,
         "action": "rollback_config",
-        "container": "auth-service",
+        "container": "passport-service",
         "args": [
           "DB_POOL_SIZE",
           "10"
@@ -158,22 +158,22 @@
         "policy_mode": "guarded",
         "expires_at": "2026-10-31T04:57:24+00:00"
       },
-      "reasoning_text": "rollback_config on auth-service is held for approval"
+      "reasoning_text": "rollback_config on passport-service is held for approval"
     }
   ],
   "approvals": [
     {
       "id": 15,
       "incident_id": 39,
-      "request_key": "inc39-rollback_config-auth-service",
+      "request_key": "inc39-rollback_config-passport-service",
       "action": "rollback_config",
-      "container": "auth-service",
+      "container": "passport-service",
       "args": [
         "DB_POOL_SIZE",
         "10"
       ],
       "tier": 2,
-      "incident_summary": "HighErrorRate on auth-service: DB_POOL_SIZE was lowered to 2",
+      "incident_summary": "HighErrorRate on passport-service: DB_POOL_SIZE was lowered to 2",
       "plan_reasoning": "top hypothesis is config, which maps to rollback_config",
       "evidence": [],
       "status": "pending",

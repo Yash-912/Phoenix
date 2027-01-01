@@ -28,8 +28,8 @@ CONFIG = load_config(ENV)
 
 def _approval(approval_id, **changes):
     row = {
-        "id": approval_id, "incident_id": 12, "service_name": "checkout-service",
-        "action": "rollback_deployment", "container": "checkout-service", "args": ["v17"], "tier": 2,
+        "id": approval_id, "incident_id": 12, "service_name": "cart-service",
+        "action": "rollback_deployment", "container": "cart-service", "args": ["r41"], "tier": 2,
         "status": "pending", "incident_summary": "bad_deploy", "plan_reasoning": "",
         "evidence": [], "expires_at": "2026-11-01T12:15:00+00:00",
     }

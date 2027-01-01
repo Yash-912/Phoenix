@@ -24,8 +24,8 @@ INIT = PHOENIX / "db" / "init"
 # Module (path under phoenix/) -> the ticket that removes its chaos.lib dependency.
 CHAOS_LIB_ALLOWLIST: dict[str, str] = {}
 
-# Paths under phoenix/ the reference scan skips: canned dashboard data and the sample repo the tool tests build, both replaced by ticket 22.
-UNSCANNED_SAMPLE_DATA = ("api/fixtures/", "tools/sample_repo/")
+# Paths under phoenix/ the reference scan skips. None: the sample data no longer names the lab.
+UNSCANNED_SAMPLE_DATA: tuple[str, ...] = ()
 
 LAB_PACKAGES ={"chaos", "examples"}
 LAB_SERVICES = "api-gateway|auth-service|demo-checkout|payment-service|worker-service"
@@ -45,10 +45,8 @@ OTHER_LAB_REFERENCES = {
 def _phoenix_sources():
     """Every non-test text file Phoenix ships, keyed by its path under phoenix/.
 
-    api/fixtures/ and tools/sample_repo/ are left out on purpose. The fixtures are canned incident records for
-    the dashboard dev server, and two of them quote lab file paths as sample data
-    (services/payment-service/app.py in a sample diff). Replacing the sample data
-    is ticket 22's contract work (remove lab constants), not a code reference.
+    The canned dashboard fixtures and the sample repo the tool tests build are scanned too: ticket 22
+    replaced their lab names with invented ones, so nothing is left out.
     """
     for path in sorted(PHOENIX.rglob("*")):
         if not path.is_file() or "__pycache__" in path.parts:

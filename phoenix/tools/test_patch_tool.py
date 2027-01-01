@@ -6,7 +6,7 @@ import pytest
 
 pytestmark = pytest.mark.usefixtures("sample_repo")
 
-PAYMENT_APP = "services/payment-service/app.py"
+PAYMENT_APP = "services/ledger-service/app.py"
 
 
 def test_generate_patch_rejects_a_path_outside_the_repo(sample_scope):
@@ -17,7 +17,7 @@ def test_generate_patch_rejects_a_path_outside_the_repo(sample_scope):
 
 
 def test_generate_patch_rejects_a_nonexistent_file(sample_scope):
-    result = patch_tool.generate_patch(sample_scope, "services/payment-service/does_not_exist.py", "x = 1\n")
+    result = patch_tool.generate_patch(sample_scope, "services/ledger-service/does_not_exist.py", "x = 1\n")
 
     assert result["status"] == "error"
     assert "does not exist" in result["error"]
@@ -75,14 +75,14 @@ DISPATCH_OLD = (
 
 
 def test_validate_patch_scope_rejects_a_test_file():
-    ok, reason = _scope("phoenix/test_payment_service_charge.py", "a\n", "b\n")
+    ok, reason = _scope("phoenix/test_ledger_service_charge.py", "a\n", "b\n")
 
     assert ok is False
     assert "test file" in reason
 
 
 def test_validate_patch_scope_rejects_a_lock_file():
-    ok, reason = _scope("services/payment-service/requirements.txt", "a\n", "b\n")
+    ok, reason = _scope("services/ledger-service/requirements.txt", "a\n", "b\n")
 
     assert ok is False
     assert "lock file" in reason
@@ -264,7 +264,7 @@ def test_a_patch_that_does_not_parse_is_rejected():
 
 
 def test_a_non_python_file_cannot_be_verified_against_a_target_function():
-    ok, reason = _scope("services/payment-service/Dockerfile", "FROM a\n", "FROM b\n", target="slow")
+    ok, reason = _scope("services/ledger-service/Dockerfile", "FROM a\n", "FROM b\n", target="slow")
 
     assert ok is False
     assert "Python" in reason
@@ -494,7 +494,7 @@ def test_the_module_docstring_rewrap_from_a_real_agent_patch_is_now_rejected(sam
     """The shape of the Scenario 3 patch that passed the old gate: the right
     eviction fix inside the target, plus a paragraph of the module docstring
     re-wrapped. The fix alone is accepted; with the re-wrap it is not."""
-    path = "services/worker-service/app.py"
+    path = "services/courier-service/app.py"
     old = patch_tool.read_committed(sample_scope, path)["content"]
     unbounded = "    with _cache_lock:\n        _cache[job_id] = result\n"
     functional = old.replace(

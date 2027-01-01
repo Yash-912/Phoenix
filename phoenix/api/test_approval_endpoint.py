@@ -26,7 +26,7 @@ def client(monkeypatch):
     monkeypatch.setenv("PHOENIX_APPROVERS", f"{APPROVER}, ops@example.com")
     calls: list[tuple] = []
     outcome = {"value": ("decided", {"id": 7, "incident_id": 1, "action": "rollback_deployment",
-                                     "container": "checkout-service", "status": "approved",
+                                     "container": "cart-service", "status": "approved",
                                      "decided_by": APPROVER, "decided_at": None})}
 
     def decide_approval(approval_id, status, approver, channel):

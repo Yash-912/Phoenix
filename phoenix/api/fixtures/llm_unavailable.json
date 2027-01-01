@@ -2,7 +2,7 @@
   "_provenance": "Shaped from the Gate 0 run dumps, not exported from a database. Row shapes follow phoenix/db/init/001-008 and the detail objects follow the graph's record_audit calls. Reasoning text is copied from real runs where a run had it; evidence rows, hypothesis rows and detail objects were composed to match the code because the dumps do not hold them.",
   "incident": {
     "id": 38,
-    "service_name": "checkout-service",
+    "service_name": "cart-service",
     "alertname": "HighErrorRate",
     "severity": "critical",
     "status": "active",
@@ -17,10 +17,10 @@
       "source": "query_prometheus",
       "iteration": 1,
       "collected_at": "2026-10-30T18:20:24+00:00",
-      "summary": "error rate on checkout-service is 12% over 5m",
+      "summary": "error rate on cart-service is 12% over 5m",
       "raw_data": {
         "status": "ok",
-        "service": "checkout-service",
+        "service": "cart-service",
         "error_ratio": 0.12
       }
     }

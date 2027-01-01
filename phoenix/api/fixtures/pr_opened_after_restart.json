@@ -2,8 +2,8 @@
   "_provenance": "Shaped from the Gate 0 run dumps, not exported from a database. Row shapes follow phoenix/db/init/001-008 and the detail objects follow the graph's record_audit calls. Reasoning text is copied from real runs where a run had it; evidence rows, hypothesis rows and detail objects were composed to match the code because the dumps do not hold them.",
   "incident": {
     "id": 35,
-    "service_name": "worker-service",
-    "alertname": "WorkerServiceMemoryGrowth",
+    "service_name": "courier-service",
+    "alertname": "CourierServiceMemoryGrowth",
     "severity": "high",
     "status": "active",
     "first_seen_at": "2026-10-30T16:20:00+00:00",
@@ -17,10 +17,10 @@
       "source": "query_prometheus",
       "iteration": 1,
       "collected_at": "2026-10-30T16:20:24+00:00",
-      "summary": "worker-service working set grew 85.6 MB over 10m (memory_trend rising)",
+      "summary": "courier-service working set grew 85.6 MB over 10m (memory_trend rising)",
       "raw_data": {
         "status": "ok",
-        "service": "worker-service",
+        "service": "courier-service",
         "memory_trend": {
           "slope_bytes_per_s": 91000,
           "rising": true
@@ -33,7 +33,7 @@
       "source": "get_container_state",
       "iteration": 1,
       "collected_at": "2026-10-30T16:20:48+00:00",
-      "summary": "worker-service running, restarts=0, memory 81.7 MiB",
+      "summary": "courier-service running, restarts=0, memory 81.7 MiB",
       "raw_data": {
         "status": "ok",
         "state": "running",
@@ -47,7 +47,7 @@
       "incident_id": 35,
       "iteration": 1,
       "created_at": "2026-10-30T16:21:36+00:00",
-      "description": "worker-service leaks memory: its working set rises steadily with no matching rise in load.",
+      "description": "courier-service leaks memory: its working set rises steadily with no matching rise in load.",
       "score": 0.75,
       "score_breakdown": {
         "has_prometheus_signal": 1,
@@ -143,7 +143,7 @@
         },
         "hypotheses": [
           {
-            "description": "worker-service leaks memory: its working set rises steadily with no matching rise in load.",
+            "description": "courier-service leaks memory: its working set rises steadily with no matching rise in load.",
             "category": "memory_leak",
             "score": 0.75
           },
@@ -154,7 +154,7 @@
           }
         ]
       },
-      "reasoning_text": "memory_leak scores 0.75: worker-service leaks memory: its working set rises steadily with no matching rise in load.\ndeploy scores 0.00: A recent deploy introduced the growth."
+      "reasoning_text": "memory_leak scores 0.75: courier-service leaks memory: its working set rises steadily with no matching rise in load.\ndeploy scores 0.00: A recent deploy introduced the growth."
     },
     {
       "id": 3503,
@@ -187,7 +187,7 @@
           "state": "present"
         }
       },
-      "reasoning_text": "the memory_leak symptom is present on worker-service"
+      "reasoning_text": "the memory_leak symptom is present on courier-service"
     },
     {
       "id": 3505,
@@ -198,7 +198,7 @@
       "detail": {
         "iteration": 1,
         "action": "restart_service",
-        "container": "worker-service",
+        "container": "courier-service",
         "args": [],
         "action_at": "2026-10-30T16:23:12+00:00",
         "approval": {
@@ -207,7 +207,7 @@
           "tier": 1
         }
       },
-      "reasoning_text": "restart_service on worker-service started"
+      "reasoning_text": "restart_service on courier-service started"
     },
     {
       "id": 3506,
@@ -217,13 +217,13 @@
       "event_type": "action_finished",
       "detail": {
         "action": "restart_service",
-        "container": "worker-service",
+        "container": "courier-service",
         "ok": true,
         "result": {
           "status": "ok"
         }
       },
-      "reasoning_text": "restart_service on worker-service finished"
+      "reasoning_text": "restart_service on courier-service finished"
     },
     {
       "id": 3507,
@@ -234,7 +234,7 @@
       "detail": {
         "iteration": 1,
         "action": "restart_service",
-        "container": "worker-service",
+        "container": "courier-service",
         "check": "memory_leak",
         "action_at": "2026-10-30T16:24:00+00:00",
         "remediation_attempts": 1,
@@ -274,7 +274,7 @@
         "iteration": 1,
         "category": "memory_leak"
       },
-      "reasoning_text": "the restart mitigated the symptom, but the unbounded cache is in worker-service's own code; handing off to Tier 3"
+      "reasoning_text": "the restart mitigated the symptom, but the unbounded cache is in courier-service's own code; handing off to Tier 3"
     },
     {
       "id": 3510,
@@ -285,7 +285,7 @@
       "detail": {
         "iteration": 1,
         "defect_found": true,
-        "file_path": "services/worker-service/app.py",
+        "file_path": "services/courier-service/app.py",
         "function_name": "_cache_store_unbounded",
         "fix_approach": "evict the oldest entry past a size cap",
         "evidence_collected": 3
@@ -300,7 +300,7 @@
       "event_type": "patch_proposed",
       "detail": {
         "attempt": 1,
-        "file_path": "services/worker-service/app.py",
+        "file_path": "services/courier-service/app.py",
         "changed_lines": 3,
         "hunks": 1,
         "scope_ok": true,
@@ -308,7 +308,7 @@
         "target_function": "_cache_store_unbounded",
         "declared_target_function": "_cache_store_unbounded"
       },
-      "reasoning_text": "patch to 'services/worker-service/app.py' changes 3 lines across 1 hunk(s), within scope (only the target function '_cache_store_unbounded' changed)"
+      "reasoning_text": "patch to 'services/courier-service/app.py' changes 3 lines across 1 hunk(s), within scope (only the target function '_cache_store_unbounded' changed)"
     },
     {
       "id": 3512,
@@ -329,9 +329,9 @@
       "node": "patch_validator",
       "event_type": "branch_pushed",
       "detail": {
-        "branch": "phoenix/fix-worker-service-cache-b35"
+        "branch": "phoenix/fix-courier-service-cache-b35"
       },
-      "reasoning_text": "pushed phoenix/fix-worker-service-cache-b35 to origin"
+      "reasoning_text": "pushed phoenix/fix-courier-service-cache-b35 to origin"
     },
     {
       "id": 3514,
@@ -355,24 +355,24 @@
       "node": "pr_opener",
       "event_type": "remote_branch_kept",
       "detail": {
-        "branch": "phoenix/fix-worker-service-cache-b35",
+        "branch": "phoenix/fix-courier-service-cache-b35",
         "reason": "it is the head of the open pull request"
       },
-      "reasoning_text": "kept phoenix/fix-worker-service-cache-b35 on origin: it is the head of the open pull request"
+      "reasoning_text": "kept phoenix/fix-courier-service-cache-b35 on origin: it is the head of the open pull request"
     }
   ],
   "approvals": [],
   "memory": {
     "incident_id": 35,
-    "service_name": "worker-service",
+    "service_name": "courier-service",
     "root_cause_category": "memory_leak",
     "status": "pr_opened",
     "record": {
       "incident_id": 35,
-      "service": "worker-service",
+      "service": "courier-service",
       "status": "pr_opened",
       "symptoms": [
-        "worker-service working set grew 85.6 MB over 10m"
+        "courier-service working set grew 85.6 MB over 10m"
       ],
       "root_cause": {
         "category": "memory_leak",

@@ -44,7 +44,7 @@ from phoenix.graph.llm_client import HypothesisDecision, ToolCallDecision
 from phoenix.graph.schemas import DiagnoserOutput, Hypothesis, ScoredHypothesis
 from phoenix.graph.state import AgentState
 
-SERVICE = "checkout-service"
+SERVICE = "cart-service"
 INCIDENT = 7
 
 INIT_DIR = Path(__file__).resolve().parents[1] / "db" / "init"
@@ -52,8 +52,8 @@ INIT_DIR = Path(__file__).resolve().parents[1] / "db" / "init"
 SERVICE_DOWN = {"status": "success", "text": "ServiceDown firing, up==0"}
 PANIC = {"status": "success", "text": "panic: index out of range, process exit 1"}
 
-CRASH = Hypothesis(description="checkout-service is crash looping", category="crash")
-DEPLOY = Hypothesis(description="the v18 rollout broke checkout-service", category="deploy")
+CRASH = Hypothesis(description="cart-service is crash looping", category="crash")
+DEPLOY = Hypothesis(description="the r42 rollout broke cart-service", category="deploy")
 
 BREAKDOWN = {
     "has_prometheus_signal": 1,
@@ -1081,8 +1081,8 @@ def test_the_diagnoser_audits_the_confidence_and_the_categories_the_table_has_no
     assert returned.progress_signature["leader_category"] == "crash"
     assert returned.progress_signature["leader_score"] == 0.4
     assert audit[0]["reasoning_text"] == (
-        "crash scores 0.40: checkout-service is crash looping\n"
-        "deploy scores 0.00: the v18 rollout broke checkout-service"
+        "crash scores 0.40: cart-service is crash looping\n"
+        "deploy scores 0.00: the r42 rollout broke cart-service"
     )
 
 
@@ -1405,9 +1405,9 @@ def test_the_router_row_names_the_state_it_decided_on_and_nothing_else(monkeypat
 
 
 def test_unhandled_incidents_come_back_oldest_first(monkeypatch):
-    _live(monkeypatch, query_results=[[(7, "checkout-service"), (9, "auth-service")]])
+    _live(monkeypatch, query_results=[[(7, "cart-service"), (9, "passport-service")]])
 
-    assert persist.list_unhandled_incidents() == [(7, "checkout-service"), (9, "auth-service")]
+    assert persist.list_unhandled_incidents() == [(7, "cart-service"), (9, "passport-service")]
 
 
 def test_no_unhandled_incidents_is_an_empty_list_not_none(monkeypatch):
@@ -1440,9 +1440,9 @@ def test_the_query_excludes_anything_with_an_audit_row_and_anything_at_or_below_
 def test_an_incident_already_resolved_before_being_polled_is_still_returned(monkeypatch):
     """The exact race this function exists to survive: Alertmanager can flip a
     row to 'resolved' faster than any poll interval catches it 'active'."""
-    _live(monkeypatch, query_results=[[(23, "payment-service")]])
+    _live(monkeypatch, query_results=[[(23, "ledger-service")]])
 
-    assert persist.list_unhandled_incidents(after_id=22) == [(23, "payment-service")]
+    assert persist.list_unhandled_incidents(after_id=22) == [(23, "ledger-service")]
 
 
 def test_a_run_with_no_database_lists_no_unhandled_incidents(monkeypatch):

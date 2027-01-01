@@ -28,7 +28,7 @@ SAMPLE_CONFIG = ROOT / "phoenix.example.yaml"
 
 EXPECTED_SERVICES = {"phoenix-api", "phoenix-watcher", "postgres", "docker-socket-proxy", "actuator", "slack-bridge"}
 LAB_SERVICES = {
-    "checkout-service", "auth-service", "payment-service", "worker-service", "api-gateway", "demo-checkout",
+    "cart-service", "passport-service", "ledger-service", "courier-service", "edge-proxy", "demo-basket",
     "redis", "rabbitmq", "cadvisor", "prometheus", "alertmanager", "loki", "promtail",
 }
 SECRET_KEY = re.compile(r"PASSWORD|TOKEN|SECRET|API_KEY")

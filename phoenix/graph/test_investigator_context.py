@@ -26,8 +26,8 @@ pytestmark = pytest.mark.usefixtures("sample_repo")
 
 CONTEXT = {
     "top_level": ["chaos/", "deployments/", "phoenix/", "services/", "README.md"],
-    "service_dir": "services/payment-service",
-    "service_files": ["services/payment-service/Dockerfile", "services/payment-service/app.py"],
+    "service_dir": "services/ledger-service",
+    "service_files": ["services/ledger-service/Dockerfile", "services/ledger-service/app.py"],
     "service_files_truncated": False,
 }
 NO_SERVICE_DIR = {**CONTEXT, "service_dir": None, "service_files": []}
@@ -56,17 +56,17 @@ def _system(recorded) -> str:
 def test_the_prompt_names_the_services_source_directory_and_its_files(monkeypatch):
     recorded = _recorder(monkeypatch)
 
-    llm_client.decide_code_investigation_calls("payment-service", "payment is slow", [], CONTEXT)
+    llm_client.decide_code_investigation_calls("ledger-service", "payment is slow", [], CONTEXT)
 
     system = _system(recorded)
-    assert "services/payment-service" in system
-    assert "services/payment-service/app.py" in system
+    assert "services/ledger-service" in system
+    assert "services/ledger-service/app.py" in system
 
 
 def test_the_prompt_shows_the_top_level_layout(monkeypatch):
     recorded = _recorder(monkeypatch)
 
-    llm_client.decide_code_investigation_calls("payment-service", "payment is slow", [], CONTEXT)
+    llm_client.decide_code_investigation_calls("ledger-service", "payment is slow", [], CONTEXT)
 
     system = _system(recorded)
     assert "services/" in system and "phoenix/" in system and "chaos/" in system
@@ -75,7 +75,7 @@ def test_the_prompt_shows_the_top_level_layout(monkeypatch):
 def test_a_service_with_no_directory_is_told_so_and_still_gets_the_layout(monkeypatch):
     recorded = _recorder(monkeypatch)
 
-    llm_client.decide_code_investigation_calls("payment-service", "payment is slow", [], NO_SERVICE_DIR)
+    llm_client.decide_code_investigation_calls("ledger-service", "payment is slow", [], NO_SERVICE_DIR)
 
     system = _system(recorded)
     assert "no directory" in system.lower()
@@ -86,7 +86,7 @@ def test_a_truncated_file_list_says_it_was_cut(monkeypatch):
     recorded = _recorder(monkeypatch)
 
     llm_client.decide_code_investigation_calls(
-        "payment-service", "payment is slow", [], {**CONTEXT, "service_files_truncated": True}
+        "ledger-service", "payment is slow", [], {**CONTEXT, "service_files_truncated": True}
     )
 
     assert "more files" in _system(recorded).lower()
@@ -95,10 +95,10 @@ def test_a_truncated_file_list_says_it_was_cut(monkeypatch):
 def test_without_a_context_the_prompt_is_the_one_it_always_was(monkeypatch):
     recorded = _recorder(monkeypatch)
 
-    llm_client.decide_code_investigation_calls("payment-service", "payment is slow", [])
+    llm_client.decide_code_investigation_calls("ledger-service", "payment is slow", [])
 
     system = _system(recorded)
-    assert "services/payment-service" not in system
+    assert "services/ledger-service" not in system
     assert "Tier 3 Code Investigator" in system
 
 
@@ -108,7 +108,7 @@ def test_without_a_context_the_prompt_is_the_one_it_always_was(monkeypatch):
 def _state() -> AgentState:
     return AgentState(
         incident_id=1,
-        service_name="payment-service",
+        service_name="ledger-service",
         hypotheses=[
             {"hypothesis": Hypothesis(description="payment /charge is slow", category="slow_query"), "score": 0.8, "score_breakdown": {}}
         ],
@@ -135,8 +135,8 @@ def test_the_investigator_passes_the_services_context_on_every_pass(monkeypatch)
     tier3_nodes.code_investigator_node(state)
 
     assert len(seen) == state.max_tier3_iterations
-    assert all(call[3]["service_dir"] == "services/payment-service" for call in seen)
-    assert all("services/payment-service/app.py" in call[3]["service_files"] for call in seen)
+    assert all(call[3]["service_dir"] == "services/ledger-service" for call in seen)
+    assert all("services/ledger-service/app.py" in call[3]["service_files"] for call in seen)
 
 
 def test_the_context_is_recorded_on_the_audit_trail(monkeypatch):
@@ -148,7 +148,7 @@ def test_the_context_is_recorded_on_the_audit_trail(monkeypatch):
     tier3_nodes.code_investigator_node(_state())
 
     detail = dict(rows)["investigation_context"]
-    assert detail["service_dir"] == "services/payment-service"
+    assert detail["service_dir"] == "services/ledger-service"
     assert detail["service_file_count"] >= 1
 
 

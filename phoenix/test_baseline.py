@@ -22,7 +22,7 @@ def _config(tmp_path):
     return str(path)
 
 
-def _inspect(image="orders:v17", running=True):
+def _inspect(image="orders:r41", running=True):
     return {"Config": {"Image": image}, "State": {"Running": running}}
 
 
@@ -58,8 +58,8 @@ class Env:
 def test_confirming_records_one_good_marker_for_the_running_image(tmp_path, capsys):
     e = Env(["yes"])
     assert e.run(tmp_path, "orders") == 0
-    assert e.recorded == [("orders", "orders:v17", {})]
-    assert "orders:v17" in capsys.readouterr().out
+    assert e.recorded == [("orders", "orders:r41", {})]
+    assert "orders:r41" in capsys.readouterr().out
 
 
 def test_the_image_is_shown_before_it_is_asked_for(tmp_path, capsys):
@@ -72,7 +72,7 @@ def test_the_image_is_shown_before_it_is_asked_for(tmp_path, capsys):
         return original(prompt)
     e.input_fn = spying
     e.run(tmp_path, "orders")
-    assert "orders:v17" in shown_at_prompt[0]
+    assert "orders:r41" in shown_at_prompt[0]
 
 
 @pytest.mark.parametrize("answer", ["no", "n", "", "y?", "maybe", "YESS"])
@@ -109,8 +109,8 @@ def test_non_interactive_without_yes_flag_records_nothing(tmp_path):
 def test_non_interactive_with_yes_flag_records(tmp_path, capsys):
     e = Env([], interactive=False)
     assert e.run(tmp_path, "orders", "--yes") == 0
-    assert e.recorded == [("orders", "orders:v17", {})]
-    assert "orders:v17" in capsys.readouterr().out
+    assert e.recorded == [("orders", "orders:r41", {})]
+    assert "orders:r41" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("inspect", [
@@ -119,7 +119,7 @@ def test_non_interactive_with_yes_flag_records(tmp_path, capsys):
     {"Config": {}},
     {"Config": {"Image": ""}, "State": {"Running": True}},
     {"Config": {"Image": 7}, "State": {"Running": True}},
-    {"Config": {"Image": "orders:v17"}},
+    {"Config": {"Image": "orders:r41"}},
     _inspect(running=False),
     "garbage",
 ])
@@ -203,21 +203,21 @@ class _Pool:
 def test_the_baseline_write_locks_inserts_good_with_the_given_image_and_commits(monkeypatch):
     pool = _Pool()
     monkeypatch.setattr(persist, "_get_pool", lambda: pool)
-    marker = marker_store.record_baseline_marker("orders", "orders:v17")
+    marker = marker_store.record_baseline_marker("orders", "orders:r41")
     assert marker["id"] == 7 and marker["state"] == "good" and marker["replaces_id"] == 3
     lock, insert = pool.executed
     assert "pg_advisory_xact_lock" in lock[0] and lock[1] == {"lock_key": "markers:orders"}
-    assert insert[1]["image"] == "orders:v17" and insert[1]["service"] == "orders"
+    assert insert[1]["image"] == "orders:r41" and insert[1]["service"] == "orders"
     assert pool.commits == 1
 
 
 def test_the_baseline_write_fails_closed_without_a_database_or_on_error(monkeypatch):
     monkeypatch.setattr(persist, "_get_pool", lambda: None)
     with pytest.raises(marker_store.MarkerStoreError):
-        marker_store.record_baseline_marker("orders", "orders:v17")
+        marker_store.record_baseline_marker("orders", "orders:r41")
     monkeypatch.setattr(persist, "_get_pool", lambda: _Pool(error=OSError("down")))
     with pytest.raises(marker_store.MarkerStoreError):
-        marker_store.record_baseline_marker("orders", "orders:v17")
+        marker_store.record_baseline_marker("orders", "orders:r41")
 
 
 def test_the_command_exits_1_when_the_default_store_has_no_database(tmp_path, monkeypatch, capsys):

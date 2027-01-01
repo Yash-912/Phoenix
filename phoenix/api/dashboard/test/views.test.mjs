@@ -115,7 +115,7 @@ test("the approvals queue links to the incident where the answer is given", opts
 test("the incident record gives the whole story on one card", opts, () => {
   const out = detail(33);
   assert.match(out, /Incident record/);
-  for (const text of ["checkout-service", "Resolved", "deploy · 0.80", "Tier 2", "approved by tester", "rollback_deployment", "pass"]) {
+  for (const text of ["cart-service", "Resolved", "deploy · 0.80", "Tier 2", "approved by tester", "rollback_deployment", "pass"]) {
     assert.ok(out.includes(text), text);
   }
 });
@@ -211,8 +211,8 @@ test("a run that climbed from a restart to the code lists each rung with its own
 });
 
 test("a long CamelCase alert name becomes words so the title can wrap", opts, () => {
-  const out = toString(renderDetail({ trace: { ...load("trace_33.json"), incident: { ...load("trace_33.json").incident, alertname: "WorkerServiceMemoryGrowth" } }, ui: ui(), config: { approvals_enabled: true }, now: NOW }));
-  assert.match(out, /Worker Service Memory Growth on /);
+  const out = toString(renderDetail({ trace: { ...load("trace_33.json"), incident: { ...load("trace_33.json").incident, alertname: "CourierServiceMemoryGrowth" } }, ui: ui(), config: { approvals_enabled: true }, now: NOW }));
+  assert.match(out, /Courier Service Memory Growth on /);
 });
 
 test("the record card names a repeated action once with a count", opts, () => {
