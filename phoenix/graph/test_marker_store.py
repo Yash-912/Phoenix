@@ -237,13 +237,14 @@ def test_soak_reads_and_writes_raise_when_the_database_cannot_be_reached(monkeyp
 # writer means adding a line here, in a change that says why.
 #   MARK_GOOD           the soak rule (ticket 11): a quiet marker becomes good after its window.
 #   RECORD_UNVERIFIED   the soak rule: records why a marker stayed unverified (soak_result only).
+#   INSERT_BASELINE_MARKER  the baseline command: a marker recorded already good, after the
+#                       user confirmed the running image.
 #   MARK_MARKER_GOOD    the approver's override (ticket 12), in the API because the API image does
 #                       not carry the graph package; conditional on the marker being unverified.
-# The baseline (a marker recorded already good) is written in marker_store.py when it lands and
-# is added here under its own constant name then.
 ALLOWED_MARKER_WRITERS = {
     ("graph/marker_store.py", "MARK_GOOD"),
     ("graph/marker_store.py", "RECORD_UNVERIFIED"),
+    ("graph/marker_store.py", "INSERT_BASELINE_MARKER"),
     ("api/db.py", "MARK_MARKER_GOOD"),
 }
 
@@ -274,7 +275,7 @@ def _marker_writers(root):
             if not (isinstance(node, ast.Constant) and isinstance(node.value, str)) or id(node) in docstrings:
                 continue
             text = re.sub(r"\s+", " ", node.value).lower()
-            if "update markers" in text or "state = 'good'" in text:
+            if "update markers" in text or "state = 'good'" in text or ("into markers" in text and "'good'" in text):
                 found.add((relative, named.get(id(node))))
     return found
 
