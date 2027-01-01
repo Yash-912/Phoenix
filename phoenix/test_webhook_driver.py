@@ -42,9 +42,29 @@ class FakePost:
         return FakeResponse(self.status)
 
 
-def driver(post=None, secret=SECRET, url=URL):
+IMAGE = "registry.example.com/orders:1.2"
+
+
+class FakeMarkers:
+    """The marker read. Returns a row for the marker it knows, None otherwise."""
+
+    def __init__(self, row="default", raises=None):
+        self.row = {"id": 42, "service": "orders", "image": IMAGE, "state": "good"} if row == "default" else row
+        self.raises = raises
+        self.asked = []
+
+    def __call__(self, service, marker_id):
+        self.asked.append((service, marker_id))
+        if self.raises:
+            raise self.raises
+        return self.row
+
+
+def driver(post=None, secret=SECRET, url=URL, markers=None):
     post = post if post is not None else FakePost()
-    return WebhookDriver(ActuatorSettings("webhook", url, secret), post=post, clock=lambda: NOW), post
+    markers = markers if markers is not None else FakeMarkers()
+    return WebhookDriver(ActuatorSettings("webhook", url, secret), post=post, clock=lambda: NOW,
+                         read_marker=markers), post
 
 
 def call(fn, *args):
@@ -75,10 +95,49 @@ def test_a_redeploy_carries_service_action_marker_incident_and_timestamp():
     (sent,) = post.calls
     assert sent["url"] == URL
     assert json.loads(sent["data"]) == {
-        "service": "orders", "action": "redeploy", "marker_id": "m-42", "incident_id": 7,
+        "service": "orders", "action": "redeploy", "image": IMAGE, "marker_id": "m-42", "incident_id": 7,
         "action_id": "a" * 32, "timestamp": int(NOW.timestamp()),
     }
     assert sent["headers"]["Content-Type"] == "application/json"
+
+
+def test_the_image_is_read_from_the_marker_of_that_service_and_is_signed():
+    markers = FakeMarkers()
+    d, post = driver(markers=markers)
+
+    call(d.keep, "orders", "m-42")
+
+    assert markers.asked == [("orders", "m-42")]
+    assert json.loads(post.calls[0]["data"])["image"] == IMAGE and verify(post.calls[0])
+
+
+def test_restart_carries_no_image_and_reads_no_marker():
+    markers = FakeMarkers()
+    d, post = driver(markers=markers)
+
+    call(d.restart, "orders")
+
+    assert "image" not in json.loads(post.calls[0]["data"]) and markers.asked == []
+
+
+@pytest.mark.parametrize("markers", [
+    FakeMarkers(row=None),
+    FakeMarkers(row={"id": 42, "service": "web", "image": IMAGE, "state": "good"}),
+    FakeMarkers(row={"id": 42, "service": "orders", "image": "", "state": "good"}),
+    FakeMarkers(row={"id": 42, "service": "orders", "image": "   ", "state": "good"}),
+    FakeMarkers(row={"id": 42, "service": "orders", "image": None, "state": "good"}),
+    FakeMarkers(row={"id": 42, "service": "orders", "state": "good"}),
+    FakeMarkers(row="not a row"),
+    FakeMarkers(raises=RuntimeError("store down")),
+])
+@pytest.mark.parametrize("action", ["redeploy", "keep"])
+def test_an_unresolvable_marker_refuses_the_call_and_sends_nothing(markers, action):
+    d, post = driver(markers=markers)
+
+    with pytest.raises(DriverUnavailable, match="marker"):
+        call(getattr(d, action), "orders", "m-42")
+
+    assert post.calls == []
 
 
 def test_restart_and_keep_are_carried_and_set_config_is_refused():
@@ -260,6 +319,7 @@ def actuator_with(post, tmp_path):
     audit = FakeAudit()
     act = actuator_module.build_actuator(loaded, audit, read_state=lambda s: None)  # the real driver table
     act._driver._post = post
+    act._driver._read_marker = FakeMarkers()
     return act, audit
 
 

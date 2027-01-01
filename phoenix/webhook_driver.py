@@ -7,7 +7,8 @@ The request (what a receiver implements):
 
 - Body: canonical JSON (keys sorted, no spaces, ASCII) with service, action
   (restart, redeploy or keep), incident_id, action_id, timestamp (unix seconds when
-  sent) and, for redeploy and keep, marker_id.
+  sent) and, for redeploy and keep, marker_id and image (the image the marker
+  recorded for that service, read from the markers table; restart has no image).
 - Header `X-Phoenix-Signature: sha256=<hex>`, the HMAC-SHA256 of the exact body bytes
   with the shared secret. The timestamp is inside the body, so it is signed.
   A receiver verifies over the raw bytes it received, with a constant-time compare,
@@ -29,7 +30,7 @@ import hashlib
 import hmac
 import json
 from datetime import datetime, timezone
-from typing import Any, Callable
+from typing import Any, Callable, Mapping
 
 import requests
 
@@ -51,7 +52,9 @@ def sign(secret: str, body: bytes) -> str:
 class WebhookDriver:
     def __init__(self, settings: ActuatorSettings, post: Callable[..., Any] = _post,
                  clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
-                 timeout: float = TIMEOUT_SECONDS):
+                 timeout: float = TIMEOUT_SECONDS,
+                 read_marker: Callable[[str, str], Any] | None = None):
+        self._read_marker = read_marker
         self._url = settings.url
         self._secret = settings.secret
         self._post = post
@@ -67,6 +70,23 @@ class WebhookDriver:
     def keep(self, service: str, marker_id: str) -> Any:
         return self._send("keep", service, marker_id=marker_id)
 
+    def _image_of(self, service: str, marker_id: str) -> str:
+        """The image the marker recorded for this service. Anything less than that refuses the call."""
+        reader = self._read_marker
+        if reader is None:
+            from phoenix.graph.marker_store import get_marker as reader
+        try:
+            marker = reader(service, marker_id)
+        except Exception as exc:  # noqa: BLE001 - the message is the class name only
+            raise DriverUnavailable(
+                f"the marker could not be read ({type(exc).__name__}), so nothing was sent") from None
+        if not isinstance(marker, Mapping) or marker.get("service") != service:
+            raise DriverUnavailable("the marker does not exist for this service, so nothing was sent")
+        image = marker.get("image")
+        if not isinstance(image, str) or not image.strip():
+            raise DriverUnavailable("the marker has no image, so nothing was sent")
+        return image
+
     def set_config(self, service: str, key: str, value: str) -> Any:
         raise DriverUnavailable("the webhook driver does not carry set_config, so nothing was done")
 
@@ -79,6 +99,9 @@ class WebhookDriver:
         context = current_call()
         if context is None:
             raise DriverUnavailable("no incident is attached to this call, so nothing was sent")
+
+        if "marker_id" in extra:
+            extra["image"] = self._image_of(service, extra["marker_id"])
 
         payload = {"service": service, "action": action, "incident_id": context.incident_id,
                    "action_id": context.action_id, "timestamp": int(self._clock().timestamp()), **extra}
