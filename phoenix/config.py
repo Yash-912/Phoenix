@@ -196,6 +196,40 @@ def _url(value, path):
     return text
 
 
+def webhook_url_problem(value) -> str | None:
+    """Why this cannot be a webhook URL, or None when it can.
+
+    http or https only, a real host, no credentials in the URL (the shared secret is
+    the credential), no fragment, no whitespace or control characters, a valid port.
+    """
+    if not isinstance(value, str) or not value.strip():
+        return "must be non-empty text"
+    if value != value.strip() or any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in value):
+        return "must not contain whitespace or control characters"
+    try:
+        parsed = urlparse(value)
+        parsed.port  # noqa: B018 - raises ValueError for a port that is not a number
+    except ValueError:
+        return "is not a valid URL"
+    if parsed.scheme not in ("http", "https"):
+        return "must be an http or https URL"
+    if not parsed.hostname:
+        return "must name a host"
+    if parsed.username is not None or parsed.password is not None or "@" in parsed.netloc:
+        return "must not carry credentials"
+    if parsed.fragment:
+        return "must not carry a fragment"
+    return None
+
+
+def _webhook_url(value, path):
+    text = _text(value, path)
+    problem = webhook_url_problem(text)
+    if problem:
+        raise ConfigError(path, f"webhook url {problem}")
+    return text
+
+
 def _bool(value, path):
     if not isinstance(value, bool):
         raise ConfigError(path, "must be true or false")
@@ -345,7 +379,7 @@ def _actuator(node, path, env):
     node = _mapping(node, path, required=("driver", "url", secret_key))
     return ActuatorSettings(
         driver=driver,
-        url=_url(node["url"], _join(path, "url")),
+        url=(_webhook_url if driver == "webhook" else _url)(node["url"], _join(path, "url")),
         secret=_secret(env, node[secret_key], _join(path, secret_key)),
     )
 
