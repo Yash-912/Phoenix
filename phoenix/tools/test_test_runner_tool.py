@@ -388,3 +388,54 @@ def test_run_linter_executes_for_real_against_a_broken_file(sample_scope, worktr
 
     assert lint_result["status"] == "failed"
     assert lint_result["returncode"] != 0
+
+
+# ---- added after a mutation check: each of these fails if the guarded line is broken ----------
+
+
+def test_a_name_that_looks_like_a_credential_is_dropped_even_if_it_were_allowlisted(monkeypatch):
+    """The second line of defence: if the allowlist ever grew a credential-looking name, it still would not pass."""
+    looks_like = ("GH_TOKEN", "GITHUB_TOKEN", "PHOENIX_CONFIG", "DB_PASSWORD", "MY_API_KEY", "AWS_SECRET", "DATABASE_URL", "LLM_MODEL")
+    monkeypatch.setattr(test_runner_tool, "_ENV_COPIED", (*test_runner_tool._ENV_COPIED, *looks_like))
+    base = {name: "leaked" for name in looks_like}
+    base["PATH"] = "/usr/bin"
+
+    env = test_runner_tool.safe_env(base, home="/h", venv_dir="/v")
+
+    assert not set(looks_like) & set(env)
+    assert "leaked" not in env.values()
+
+
+def test_the_pass_flags_follow_the_real_exit_codes(write_phoenix_config, sample_repo, worktree):
+    write_phoenix_config({"payment-service": {
+        "path": str(sample_repo), "source_dir": "services/payment-service", "lint_command": "ruff check .",
+    }})
+    scope = repo_tool.scope_for_service("payment-service")
+
+    ok = test_runner_tool.run_tests(scope, worktree, runner=FakeRunner())
+    tests_fail = test_runner_tool.run_tests(scope, worktree, runner=FakeRunner(lambda argv: (1, "", "") if _is(argv, "pytest") else (0, "", "")))
+    install_fail = test_runner_tool.run_tests(scope, worktree, runner=FakeRunner(lambda argv: (1, "", "") if _is(argv, "pip") else (0, "", "")))
+    lint_fail = test_runner_tool.run_tests(scope, worktree, runner=FakeRunner(lambda argv: (1, "", "") if _is(argv, "ruff") else (0, "", "")))
+
+    assert (ok["tests_passed"], ok["lint_passed"]) == (True, True)
+    assert tests_fail["tests_passed"] is False and tests_fail["lint_passed"] is False
+    assert install_fail["tests_passed"] is False and install_fail["lint_passed"] is False
+    assert lint_fail["tests_passed"] is True and lint_fail["lint_passed"] is False and lint_fail["status"] == "failed"
+
+
+def test_the_real_runner_passes_an_argument_list_the_exact_environment_and_no_shell(monkeypatch, tmp_path):
+    seen = {}
+
+    def fake_run(argv, **kwargs):
+        seen.update(argv=argv, **kwargs)
+        return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    monkeypatch.setenv("GH_TOKEN", "leak")
+
+    test_runner_tool._run(["pytest", "-q"], cwd=tmp_path, env={"ONLY": "this"}, timeout=5)
+
+    assert seen["argv"] == ["pytest", "-q"]
+    assert seen["shell"] is False
+    assert seen["env"] == {"ONLY": "this"}
+    assert seen["cwd"] == str(tmp_path) and seen["timeout"] == 5

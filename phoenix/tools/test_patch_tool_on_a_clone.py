@@ -119,3 +119,11 @@ def test_the_clone_itself_is_never_written_by_patch_tool(sample_repo, sample_sco
 
     assert _git(sample_repo, "status", "--porcelain") == before
     assert (sample_repo / PAYMENT_APP).read_bytes() == bytes_before
+
+
+def test_an_absolute_path_is_refused_even_when_it_names_a_real_file_inside_the_clone(sample_repo, sample_scope):
+    inside = sample_repo / PAYMENT_APP
+
+    for spelling in (str(inside), inside.as_posix()):
+        assert patch_tool.read_committed(sample_scope, spelling)["status"] == "error"
+        assert patch_tool.generate_patch(sample_scope, spelling, "x = 1\n")["status"] == "error"

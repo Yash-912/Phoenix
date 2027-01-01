@@ -271,6 +271,17 @@ def test_write_refuses_a_link_that_points_outside_the_worktree(tmp_path, worktre
     assert outside.read_text(encoding="utf-8") == "safe = True\n"
 
 
+def test_write_refuses_an_absolute_path_even_when_it_names_a_real_file_inside_the_worktree(worktree):
+    path, _branch = worktree
+    inside = Path(path) / PAYMENT_APP
+    before = inside.read_bytes()
+
+    for spelling in (str(inside), inside.as_posix()):
+        assert worktree_tool.write_file_in_worktree(path, spelling, "pwned = True\n")["status"] == "error"
+        assert worktree_tool.commit_patch(path, spelling, "m")["status"] == "error"
+    assert inside.read_bytes() == before
+
+
 def test_write_refuses_a_directory(worktree):
     path, _branch = worktree
 
