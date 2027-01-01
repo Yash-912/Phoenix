@@ -203,8 +203,7 @@ def plan_action(state: AgentState) -> ActionPlan:
 
 
 def _resolve_tier_2_target(action: str, service_name: str):
-    """The target this Tier 2 action would restore, or None if there is nothing
-    safe to do.
+    """The target this Tier 2 action would restore, or a RollbackRefusal saying why nothing is safe.
 
     One seam for both actions rather than one each, because plan_action's
     Tier-2 branch is itself one piece of code: it resolves whichever target the
@@ -218,7 +217,11 @@ def _resolve_tier_2_target(action: str, service_name: str):
     if action == "rollback_config":
         key = _config_key(service_name)
         if key is None:
-            return None
+            return RollbackRefusal(
+                "no_single_config_key",
+                f"{service_name} does not list exactly one config key in phoenix.yaml, so which key to restore "
+                f"(and which value to confirm afterwards) is not known",
+            )
         running_value = _read_running_config_value(service_name, key)
         return resolve_config_rollback_target(service_name, key, running_value=running_value)
     return None
@@ -271,17 +274,12 @@ def _tier_2_args(action: str, target) -> tuple[str, ...]:
     if action == "rollback_deployment":
         return (str(target.marker_id), str(target.from_marker_id))
     if action == "rollback_config":
-        return (target.key, target.value, target.from_marker or "")
+        # The key and two marker ids, never the value: it is read from the snapshot when acting.
+        return (target.key, str(target.marker_id), str(target.from_marker_id))
     return ()
 
 
 def _tier_2_refusal_reason(action: str, category: str, service_name: str) -> str:
     """Why plan_action refused this Tier 2 action, named precisely enough to
     read in the audit trail without the code behind it."""
-    if action == "rollback_config":
-        return (
-            f"top hypothesis is {category}, which maps to {action}, but there is no "
-            f"known-good value to restore for {service_name}, or it already reports "
-            f"one; refusing rather than guessing a value"
-        )
     return f"top hypothesis is {category}, which maps to {action}, but no target could be resolved"
