@@ -240,12 +240,15 @@ def test_soak_reads_and_writes_raise_when_the_database_cannot_be_reached(monkeyp
 #   RECORD_UNVERIFIED   the soak rule: records why a marker stayed unverified (soak_result only).
 #   INSERT_BASELINE_MARKER  the baseline command: a marker recorded already good, after the
 #                       user confirmed the running image.
+#   MARK_BAD            the deployment rollback (ticket 16): the marker rolled back from becomes bad,
+#                       the only state that statement writes; never good.
 #   MARK_MARKER_GOOD    the approver's override (ticket 12), in the API because the API image does
 #                       not carry the graph package; conditional on the marker being unverified.
 ALLOWED_MARKER_WRITERS = {
     ("graph/marker_store.py", "MARK_GOOD"),
     ("graph/marker_store.py", "RECORD_UNVERIFIED"),
     ("graph/marker_store.py", "INSERT_BASELINE_MARKER"),
+    ("graph/marker_store.py", "MARK_BAD"),
     ("api/db.py", "MARK_MARKER_GOOD"),
 }
 
