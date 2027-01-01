@@ -43,6 +43,15 @@ def _update(command):
     return command.update or {}
 
 
+def _scope():
+    """The service's scope on the sample clone, read from phoenix.yaml as the nodes read it."""
+    from phoenix.tools import repo_tool
+
+    scope = repo_tool.scope_for_service(SERVICE)
+    assert scope is not None
+    return scope
+
+
 # --- code_investigator_node ---------------------------------------------
 
 
@@ -151,7 +160,7 @@ def test_model_proposes_a_chaos_toggle_change_instead_of_the_defect(monkeypatch)
     SLOW_QUERY rather than touching the query implementation."""
     from phoenix.tools import patch_tool
 
-    current = patch_tool.read_committed("services/payment-service/app.py")["content"]
+    current = patch_tool.read_committed(_scope(), "services/payment-service/app.py")["content"]
     sabotage = current.replace("SLOW_QUERY = False", "SLOW_QUERY = True")
 
     monkeypatch.setattr(tier3_nodes, "decide_patch", lambda *a: PatchDecision(PatchProposal(new_content=sabotage, rationale="flip the flag", target_function="_find_charge_slow"), 3))
@@ -172,7 +181,7 @@ def test_model_proposes_a_chaos_toggle_change_instead_of_the_defect(monkeypatch)
 def test_a_minimal_in_scope_patch_proceeds_to_the_validator(monkeypatch):
     from phoenix.tools import patch_tool
 
-    current = patch_tool.read_committed("services/payment-service/app.py")["content"]
+    current = patch_tool.read_committed(_scope(), "services/payment-service/app.py")["content"]
     fixed = current.replace(
         'cur.execute("SELECT order_id, amount, status FROM charges")',
         'cur.execute("SELECT amount, status FROM charges WHERE order_id = %s", (order_id,))',
@@ -213,7 +222,7 @@ def _candidate_state(**overrides):
 
 def test_worktree_creation_failure_escalates(monkeypatch):
     monkeypatch.setattr(tier3_nodes.worktree_tool, "new_branch_name", lambda *a: "phoenix/test-x")
-    monkeypatch.setattr(tier3_nodes.worktree_tool, "create_worktree", lambda b: {"status": "error", "error": "disk full"})
+    monkeypatch.setattr(tier3_nodes.worktree_tool, "create_worktree", lambda s, b: {"status": "error", "error": "disk full"})
     monkeypatch.setattr(tier3_nodes, "record_audit", lambda *a, **k: None)
 
     command = tier3_nodes.patch_validator_node(_candidate_state())
@@ -227,9 +236,9 @@ def test_worktree_creation_failure_escalates(monkeypatch):
 def test_patch_that_fails_to_apply_is_rejected_and_worktree_discarded(monkeypatch):
     discarded = []
     monkeypatch.setattr(tier3_nodes.worktree_tool, "new_branch_name", lambda *a: "phoenix/test-x")
-    monkeypatch.setattr(tier3_nodes.worktree_tool, "create_worktree", lambda b: {"status": "ok", "path": "/fake/path", "branch": b})
+    monkeypatch.setattr(tier3_nodes.worktree_tool, "create_worktree", lambda s, b: {"status": "ok", "path": "/fake/path", "branch": b})
     monkeypatch.setattr(tier3_nodes.worktree_tool, "write_file_in_worktree", lambda *a: {"status": "error", "error": "permission denied"})
-    monkeypatch.setattr(tier3_nodes.worktree_tool, "discard_worktree", lambda p, b: discarded.append((p, b)))
+    monkeypatch.setattr(tier3_nodes.worktree_tool, "discard_worktree", lambda s, p, b: discarded.append((p, b)))
     monkeypatch.setattr(tier3_nodes, "record_audit", lambda *a, **k: None)
 
     command = tier3_nodes.patch_validator_node(_candidate_state())
@@ -242,7 +251,7 @@ def test_patch_that_fails_to_apply_is_rejected_and_worktree_discarded(monkeypatc
 
 def test_a_diff_touching_more_than_one_file_is_rejected(monkeypatch):
     monkeypatch.setattr(tier3_nodes.worktree_tool, "new_branch_name", lambda *a: "phoenix/test-x")
-    monkeypatch.setattr(tier3_nodes.worktree_tool, "create_worktree", lambda b: {"status": "ok", "path": "/fake/path", "branch": b})
+    monkeypatch.setattr(tier3_nodes.worktree_tool, "create_worktree", lambda s, b: {"status": "ok", "path": "/fake/path", "branch": b})
     monkeypatch.setattr(tier3_nodes.worktree_tool, "write_file_in_worktree", lambda *a: {"status": "ok"})
     monkeypatch.setattr(tier3_nodes.worktree_tool, "commit_patch", lambda *a: {"status": "ok", "commit_sha": "a" * 40})
     monkeypatch.setattr(
@@ -250,7 +259,7 @@ def test_a_diff_touching_more_than_one_file_is_rejected(monkeypatch):
         lambda *a, **k: {"status": "ok", "diff": "...", "changed_files": ["services/payment-service/app.py", "services/worker-service/app.py"]},
     )
     discarded = []
-    monkeypatch.setattr(tier3_nodes.worktree_tool, "discard_worktree", lambda p, b: discarded.append((p, b)))
+    monkeypatch.setattr(tier3_nodes.worktree_tool, "discard_worktree", lambda s, p, b: discarded.append((p, b)))
     monkeypatch.setattr(tier3_nodes, "record_audit", lambda *a, **k: None)
 
     command = tier3_nodes.patch_validator_node(_candidate_state())
@@ -264,7 +273,7 @@ def test_a_diff_touching_more_than_one_file_is_rejected(monkeypatch):
 
 def test_failing_tests_reject_the_patch(monkeypatch):
     monkeypatch.setattr(tier3_nodes.worktree_tool, "new_branch_name", lambda *a: "phoenix/test-x")
-    monkeypatch.setattr(tier3_nodes.worktree_tool, "create_worktree", lambda b: {"status": "ok", "path": "/fake/path", "branch": b})
+    monkeypatch.setattr(tier3_nodes.worktree_tool, "create_worktree", lambda s, b: {"status": "ok", "path": "/fake/path", "branch": b})
     monkeypatch.setattr(tier3_nodes.worktree_tool, "write_file_in_worktree", lambda *a: {"status": "ok"})
     monkeypatch.setattr(tier3_nodes.worktree_tool, "commit_patch", lambda *a: {"status": "ok", "commit_sha": "a" * 40})
     monkeypatch.setattr(
@@ -272,11 +281,10 @@ def test_failing_tests_reject_the_patch(monkeypatch):
         lambda *a, **k: {"status": "ok", "diff": "@@ -1 +1 @@\n-a\n+b\n", "changed_files": ["services/payment-service/app.py"]},
     )
     monkeypatch.setattr(tier3_nodes.patch_tool, "validate_patch_scope", lambda *a, **k: (True, "ok"))
-    monkeypatch.setattr(tier3_nodes.test_runner_tool, "discover_tests_for", lambda *a: ["phoenix/test_payment_service_charge.py"])
     monkeypatch.setattr(tier3_nodes.test_runner_tool, "run_tests", lambda *a: {"status": "failed", "returncode": 1, "stdout": "2 failed"})
     monkeypatch.setattr(tier3_nodes.test_runner_tool, "run_linter", lambda *a: {"status": "ok", "returncode": 0})
     discarded = []
-    monkeypatch.setattr(tier3_nodes.worktree_tool, "discard_worktree", lambda p, b: discarded.append((p, b)))
+    monkeypatch.setattr(tier3_nodes.worktree_tool, "discard_worktree", lambda s, p, b: discarded.append((p, b)))
     monkeypatch.setattr(tier3_nodes, "record_audit", lambda *a, **k: None)
 
     command = tier3_nodes.patch_validator_node(_candidate_state())
@@ -290,7 +298,7 @@ def test_failing_tests_reject_the_patch(monkeypatch):
 
 def test_failing_lint_rejects_the_patch(monkeypatch):
     monkeypatch.setattr(tier3_nodes.worktree_tool, "new_branch_name", lambda *a: "phoenix/test-x")
-    monkeypatch.setattr(tier3_nodes.worktree_tool, "create_worktree", lambda b: {"status": "ok", "path": "/fake/path", "branch": b})
+    monkeypatch.setattr(tier3_nodes.worktree_tool, "create_worktree", lambda s, b: {"status": "ok", "path": "/fake/path", "branch": b})
     monkeypatch.setattr(tier3_nodes.worktree_tool, "write_file_in_worktree", lambda *a: {"status": "ok"})
     monkeypatch.setattr(tier3_nodes.worktree_tool, "commit_patch", lambda *a: {"status": "ok", "commit_sha": "a" * 40})
     monkeypatch.setattr(
@@ -298,11 +306,10 @@ def test_failing_lint_rejects_the_patch(monkeypatch):
         lambda *a, **k: {"status": "ok", "diff": "@@ -1 +1 @@\n-a\n+b\n", "changed_files": ["services/payment-service/app.py"]},
     )
     monkeypatch.setattr(tier3_nodes.patch_tool, "validate_patch_scope", lambda *a, **k: (True, "ok"))
-    monkeypatch.setattr(tier3_nodes.test_runner_tool, "discover_tests_for", lambda *a: ["phoenix/test_payment_service_charge.py"])
     monkeypatch.setattr(tier3_nodes.test_runner_tool, "run_tests", lambda *a: {"status": "ok", "returncode": 0})
     monkeypatch.setattr(tier3_nodes.test_runner_tool, "run_linter", lambda *a: {"status": "failed", "returncode": 1, "stdout": "undefined name 'x'"})
     discarded = []
-    monkeypatch.setattr(tier3_nodes.worktree_tool, "discard_worktree", lambda p, b: discarded.append((p, b)))
+    monkeypatch.setattr(tier3_nodes.worktree_tool, "discard_worktree", lambda s, p, b: discarded.append((p, b)))
     monkeypatch.setattr(tier3_nodes, "record_audit", lambda *a, **k: None)
 
     command = tier3_nodes.patch_validator_node(_candidate_state())
@@ -316,7 +323,7 @@ def test_failing_lint_rejects_the_patch(monkeypatch):
 
 def test_a_fully_passing_patch_pushes_and_hands_off_to_pr_opener(monkeypatch):
     monkeypatch.setattr(tier3_nodes.worktree_tool, "new_branch_name", lambda *a: "phoenix/test-x")
-    monkeypatch.setattr(tier3_nodes.worktree_tool, "create_worktree", lambda b: {"status": "ok", "path": "/fake/path", "branch": b})
+    monkeypatch.setattr(tier3_nodes.worktree_tool, "create_worktree", lambda s, b: {"status": "ok", "path": "/fake/path", "branch": b})
     monkeypatch.setattr(tier3_nodes.worktree_tool, "write_file_in_worktree", lambda *a: {"status": "ok"})
     monkeypatch.setattr(tier3_nodes.worktree_tool, "commit_patch", lambda *a: {"status": "ok", "commit_sha": "a" * 40})
     monkeypatch.setattr(
@@ -324,7 +331,6 @@ def test_a_fully_passing_patch_pushes_and_hands_off_to_pr_opener(monkeypatch):
         lambda *a, **k: {"status": "ok", "diff": "@@ -1 +1 @@\n-a\n+b\n", "changed_files": ["services/payment-service/app.py"]},
     )
     monkeypatch.setattr(tier3_nodes.patch_tool, "validate_patch_scope", lambda *a, **k: (True, "ok"))
-    monkeypatch.setattr(tier3_nodes.test_runner_tool, "discover_tests_for", lambda *a: ["phoenix/test_payment_service_charge.py"])
     monkeypatch.setattr(tier3_nodes.test_runner_tool, "run_tests", lambda *a: {"status": "ok", "returncode": 0})
     monkeypatch.setattr(tier3_nodes.test_runner_tool, "run_linter", lambda *a: {"status": "ok", "returncode": 0})
     pushed = []
@@ -377,9 +383,9 @@ def test_pr_creation_failure_is_recorded_not_hidden(monkeypatch):
 
 def test_pr_opener_never_fabricates_success_and_never_merges(monkeypatch):
     real_url = "https://github.com/Yash-912/Phoenix/pull/999"
-    monkeypatch.setattr(tier3_nodes, "open_pull_request", lambda *a, **k: {"status": "ok", "url": real_url, "branch": a[0], "base": "main"})
+    monkeypatch.setattr(tier3_nodes, "open_pull_request", lambda *a, **k: {"status": "ok", "url": real_url, "branch": a[1], "base": "main"})
     discarded = []
-    monkeypatch.setattr(tier3_nodes.worktree_tool, "discard_worktree", lambda p, b: discarded.append((p, b)))
+    monkeypatch.setattr(tier3_nodes.worktree_tool, "discard_worktree", lambda s, p, b: discarded.append((p, b)))
     monkeypatch.setattr(tier3_nodes, "record_audit", lambda *a, **k: None)
     state = _state(
         patch_validation={"scope_ok": True, "applied": True, "tests_passed": True, "lint_passed": True, "diff_valid": True, "commit_sha": "a" * 40},
@@ -406,10 +412,10 @@ def _no_open_duplicate_by_default(monkeypatch):
     monkeypatch.setattr(tier3_nodes, "find_open_duplicate", lambda *a, **k: {"status": "ok", "duplicate": None})
     monkeypatch.setattr(tier3_nodes, "comment_on_pull_request", lambda *a, **k: {"status": "ok"})
     # Branch cleanup would otherwise reach gh and origin. Unreadable means "keep the branch".
-    monkeypatch.setattr(tier3_nodes, "has_open_pull_request_for", lambda branch: {"status": "error", "error": "not looked up in tests"})
+    monkeypatch.setattr(tier3_nodes, "has_open_pull_request_for", lambda scope, branch: {"status": "error", "error": "not looked up in tests"})
     monkeypatch.setattr(
         tier3_nodes.worktree_tool, "delete_remote_branch",
-        lambda branch: (_ for _ in ()).throw(AssertionError("a test reached the real remote delete")),
+        lambda scope, branch: (_ for _ in ()).throw(AssertionError("a test reached the real remote delete")),
     )
 
 
@@ -430,9 +436,9 @@ def _opener_state():
 def _opener_wiring(monkeypatch):
     rows, created, discarded, comments = [], [], [], []
     monkeypatch.setattr(tier3_nodes, "record_audit", lambda incident, node, event, detail, text: rows.append((event, detail)))
-    monkeypatch.setattr(tier3_nodes, "open_pull_request", lambda *a, **k: (created.append(a), {"status": "ok", "url": "https://github.com/x/y/pull/99", "branch": a[0], "base": "main"})[1])
-    monkeypatch.setattr(tier3_nodes.worktree_tool, "discard_worktree", lambda p, b: discarded.append((p, b)))
-    monkeypatch.setattr(tier3_nodes, "comment_on_pull_request", lambda number, body: (comments.append((number, body)), {"status": "ok"})[1])
+    monkeypatch.setattr(tier3_nodes, "open_pull_request", lambda *a, **k: (created.append(a), {"status": "ok", "url": "https://github.com/x/y/pull/99", "branch": a[1], "base": "main"})[1])
+    monkeypatch.setattr(tier3_nodes.worktree_tool, "discard_worktree", lambda s, p, b: discarded.append((p, b)))
+    monkeypatch.setattr(tier3_nodes, "comment_on_pull_request", lambda scope, number, body: (comments.append((number, body)), {"status": "ok"})[1])
     return rows, created, discarded, comments
 
 
@@ -482,7 +488,7 @@ def test_a_failed_comment_does_not_undo_the_decision_not_to_duplicate(monkeypatc
 def test_the_duplicate_check_is_made_on_the_real_committed_diff(monkeypatch):
     _opener_wiring(monkeypatch)
     seen = []
-    monkeypatch.setattr(tier3_nodes, "find_open_duplicate", lambda diff: (seen.append(diff), {"status": "ok", "duplicate": None})[1])
+    monkeypatch.setattr(tier3_nodes, "find_open_duplicate", lambda scope, diff: (seen.append(diff), {"status": "ok", "duplicate": None})[1])
 
     tier3_nodes.pr_opener_node(_opener_state())
 
@@ -547,7 +553,7 @@ def _defect_state():
 def _sabotage_and_fix():
     from phoenix.tools import patch_tool
 
-    current = patch_tool.read_committed("services/payment-service/app.py")["content"]
+    current = patch_tool.read_committed(_scope(), "services/payment-service/app.py")["content"]
     sabotage = current.replace("SLOW_QUERY = False", "SLOW_QUERY = True")
     fixed = current.replace(
         'cur.execute("SELECT order_id, amount, status FROM charges")',
@@ -609,7 +615,7 @@ def test_a_patch_rejected_on_every_attempt_escalates_after_the_attempt_cap(monke
 def _real_app_source():
     from phoenix.tools import patch_tool
 
-    return patch_tool.read_committed("services/payment-service/app.py")["content"]
+    return patch_tool.read_committed(_scope(), "services/payment-service/app.py")["content"]
 
 
 def test_the_patch_generator_is_handed_the_investigations_target(monkeypatch):
@@ -740,7 +746,7 @@ def test_the_validator_rechecks_the_committed_diff_against_the_same_target(monke
         return True, "ok"
 
     monkeypatch.setattr(tier3_nodes.worktree_tool, "new_branch_name", lambda *a: "phoenix/test-x")
-    monkeypatch.setattr(tier3_nodes.worktree_tool, "create_worktree", lambda b: {"status": "ok", "path": "/fake/path", "branch": b})
+    monkeypatch.setattr(tier3_nodes.worktree_tool, "create_worktree", lambda s, b: {"status": "ok", "path": "/fake/path", "branch": b})
     monkeypatch.setattr(tier3_nodes.worktree_tool, "write_file_in_worktree", lambda *a: {"status": "ok"})
     monkeypatch.setattr(tier3_nodes.worktree_tool, "commit_patch", lambda *a: {"status": "ok", "commit_sha": "a" * 40})
     monkeypatch.setattr(
@@ -748,10 +754,9 @@ def test_the_validator_rechecks_the_committed_diff_against_the_same_target(monke
         lambda *a, **k: {"status": "ok", "diff": "@@ -1 +1 @@\n-a\n+b\n", "changed_files": ["services/payment-service/app.py"]},
     )
     monkeypatch.setattr(tier3_nodes.patch_tool, "validate_patch_scope", capturing_scope)
-    monkeypatch.setattr(tier3_nodes.test_runner_tool, "discover_tests_for", lambda *a: [])
     monkeypatch.setattr(tier3_nodes.test_runner_tool, "run_tests", lambda *a: {"status": "failed", "returncode": 1})
     monkeypatch.setattr(tier3_nodes.test_runner_tool, "run_linter", lambda *a: {"status": "ok", "returncode": 0})
-    monkeypatch.setattr(tier3_nodes.worktree_tool, "discard_worktree", lambda p, b: None)
+    monkeypatch.setattr(tier3_nodes.worktree_tool, "discard_worktree", lambda s, p, b: None)
     monkeypatch.setattr(tier3_nodes, "record_audit", lambda *a, **k: None)
 
     tier3_nodes.patch_validator_node(_candidate_state())
@@ -764,14 +769,14 @@ def test_the_validator_rechecks_the_committed_diff_against_the_same_target(monke
 def test_the_validator_fails_closed_when_the_candidate_carries_no_target(monkeypatch):
     discarded = []
     monkeypatch.setattr(tier3_nodes.worktree_tool, "new_branch_name", lambda *a: "phoenix/test-x")
-    monkeypatch.setattr(tier3_nodes.worktree_tool, "create_worktree", lambda b: {"status": "ok", "path": "/fake/path", "branch": b})
+    monkeypatch.setattr(tier3_nodes.worktree_tool, "create_worktree", lambda s, b: {"status": "ok", "path": "/fake/path", "branch": b})
     monkeypatch.setattr(tier3_nodes.worktree_tool, "write_file_in_worktree", lambda *a: {"status": "ok"})
     monkeypatch.setattr(tier3_nodes.worktree_tool, "commit_patch", lambda *a: {"status": "ok", "commit_sha": "a" * 40})
     monkeypatch.setattr(
         tier3_nodes.worktree_tool, "diff_against_base",
         lambda *a, **k: {"status": "ok", "diff": "@@ -1 +1 @@\n-a\n+b\n", "changed_files": ["services/payment-service/app.py"]},
     )
-    monkeypatch.setattr(tier3_nodes.worktree_tool, "discard_worktree", lambda p, b: discarded.append((p, b)))
+    monkeypatch.setattr(tier3_nodes.worktree_tool, "discard_worktree", lambda s, p, b: discarded.append((p, b)))
     monkeypatch.setattr(tier3_nodes, "record_audit", lambda *a, **k: None)
     state = _candidate_state()
     state.patch_candidate.pop("target_function")
@@ -794,18 +799,18 @@ BRANCH = "phoenix/test-x"
 def _cleanup_wiring(monkeypatch, open_for_branch=None, delete_result=None, open_pr_result=None):
     rows, deleted, looked_up = [], [], []
     monkeypatch.setattr(tier3_nodes, "record_audit", lambda incident, node, event, detail, text: rows.append((event, detail)))
-    monkeypatch.setattr(tier3_nodes.worktree_tool, "discard_worktree", lambda p, b: None)
+    monkeypatch.setattr(tier3_nodes.worktree_tool, "discard_worktree", lambda s, p, b: None)
     monkeypatch.setattr(
         tier3_nodes, "has_open_pull_request_for",
-        lambda branch: (looked_up.append(branch), open_for_branch or {"status": "ok", "open": False})[1],
+        lambda scope, branch: (looked_up.append(branch), open_for_branch or {"status": "ok", "open": False})[1],
     )
     monkeypatch.setattr(
         tier3_nodes.worktree_tool, "delete_remote_branch",
-        lambda branch: (deleted.append(branch), delete_result or {"status": "ok", "branch": branch})[1],
+        lambda scope, branch: (deleted.append(branch), delete_result or {"status": "ok", "branch": branch})[1],
     )
     monkeypatch.setattr(
         tier3_nodes, "open_pull_request",
-        lambda *a, **k: open_pr_result or {"status": "ok", "url": "https://github.com/x/y/pull/99", "branch": a[0], "base": "main"},
+        lambda *a, **k: open_pr_result or {"status": "ok", "url": "https://github.com/x/y/pull/99", "branch": a[1], "base": "main"},
     )
     return rows, deleted, looked_up
 
@@ -919,7 +924,7 @@ def test_the_pushed_branch_is_audited_at_the_moment_of_the_push(monkeypatch):
     rows = []
     monkeypatch.setattr(tier3_nodes, "record_audit", lambda incident, node, event, detail, text: rows.append((event, detail)))
     monkeypatch.setattr(tier3_nodes.worktree_tool, "new_branch_name", lambda *a: BRANCH)
-    monkeypatch.setattr(tier3_nodes.worktree_tool, "create_worktree", lambda b: {"status": "ok", "path": "/fake/path", "branch": b})
+    monkeypatch.setattr(tier3_nodes.worktree_tool, "create_worktree", lambda s, b: {"status": "ok", "path": "/fake/path", "branch": b})
     monkeypatch.setattr(tier3_nodes.worktree_tool, "write_file_in_worktree", lambda *a: {"status": "ok"})
     monkeypatch.setattr(tier3_nodes.worktree_tool, "commit_patch", lambda *a: {"status": "ok", "commit_sha": "a" * 40})
     monkeypatch.setattr(
@@ -927,7 +932,6 @@ def test_the_pushed_branch_is_audited_at_the_moment_of_the_push(monkeypatch):
         lambda *a, **k: {"status": "ok", "diff": "@@ -1 +1 @@\n-a\n+b\n", "changed_files": ["services/payment-service/app.py"]},
     )
     monkeypatch.setattr(tier3_nodes.patch_tool, "validate_patch_scope", lambda *a, **k: (True, "ok"))
-    monkeypatch.setattr(tier3_nodes.test_runner_tool, "discover_tests_for", lambda *a: [])
     monkeypatch.setattr(tier3_nodes.test_runner_tool, "run_tests", lambda *a: {"status": "ok", "returncode": 0})
     monkeypatch.setattr(tier3_nodes.test_runner_tool, "run_linter", lambda *a: {"status": "ok", "returncode": 0})
     monkeypatch.setattr(tier3_nodes.worktree_tool, "push_branch", lambda p, b: {"status": "ok", "branch": b})

@@ -280,3 +280,42 @@ def test_the_urls_are_absent_when_not_written_and_never_derived(tmp_path):
 @pytest.mark.parametrize("value", ["orders:8000/health", "ftp://orders/health", "", 8000, ["http://x"]])
 def test_a_probe_url_that_is_not_an_http_url_is_refused(tmp_path, key, value):
     rejected(tmp_path, mutated(lambda d: d["services"][0].update({key: value})), f"services[0].{key}")
+
+
+# ---- Tier 3 runs Python repositories only -------------------------------------------------
+
+
+def _repo_block(doc, **extra):
+    doc["services"][0]["repo"].update(extra)
+    return doc
+
+
+def test_a_repo_block_without_a_language_is_python(tmp_path):
+    assert load(tmp_path, VALID).services[0].repo.language == "python"
+
+
+def test_a_repo_block_may_say_python_in_any_case(tmp_path):
+    s = load(tmp_path, _repo_block(mutated(lambda d: None), language="Python"))
+    assert s.services[0].repo.language == "python"
+
+
+@pytest.mark.parametrize("language", ["node", "go", "java", "rust", "javascript", "ruby"])
+def test_a_language_other_than_python_is_refused_at_startup(tmp_path, language):
+    error = rejected(tmp_path, _repo_block(mutated(lambda d: None), language=language), "services[0].repo.language")
+    assert "Python" in str(error)
+
+
+@pytest.mark.parametrize("language", ["", "  ", 3, ["python"], True])
+def test_a_language_that_is_not_plain_text_is_refused(tmp_path, language):
+    rejected(tmp_path, _repo_block(mutated(lambda d: None), language=language), "services[0].repo.language")
+
+
+@pytest.mark.parametrize("branch", ["--upload-pack=x", "-d", "main; rm -rf /", "a b", "../x", "/main", "a..b", "main.lock", "x@{1}"])
+def test_an_unsafe_base_branch_is_refused(tmp_path, branch):
+    rejected(tmp_path, _repo_block(mutated(lambda d: None), base_branch=branch), "services[0].repo.base_branch")
+
+
+@pytest.mark.parametrize("branch", ["main", "release/1.2", "develop", "v1.0"])
+def test_an_ordinary_base_branch_is_accepted(tmp_path, branch):
+    s = load(tmp_path, _repo_block(mutated(lambda d: None), base_branch=branch))
+    assert s.services[0].repo.base_branch == branch

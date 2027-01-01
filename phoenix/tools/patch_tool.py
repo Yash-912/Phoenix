@@ -10,9 +10,10 @@ a test file; a chaos toggle; a lock file; a rename/delete masquerading as a
 content change; too large to be "minimal") is checked here, in code the LLM
 never runs, before anything touches a worktree.
 
-Nothing in this module ever writes to REPO_ROOT. generate_patch only reads the
-current file to diff against; the write happens later, inside an isolated
-worktree, in phoenix.tools.worktree_tool.
+Nothing in this module ever writes to the service's clone, and it holds no repository root of
+its own: every function that reads is handed the service's RepoScope. generate_patch only reads
+the file as committed on the base branch to diff against; the write happens later, inside an
+isolated worktree, in phoenix.tools.worktree_tool.
 """
 
 from __future__ import annotations
@@ -20,11 +21,14 @@ from __future__ import annotations
 import ast
 import copy
 import difflib
+import os
 import re
 import subprocess
 from pathlib import Path, PurePosixPath
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+from phoenix import config
+from phoenix.tools import repo_tool
+from phoenix.tools.repo_tool import RepoScope
 
 MAX_CHANGED_LINES = 60
 MAX_HUNKS = 4
@@ -323,61 +327,65 @@ def check_target_function(file_path: str, old_content: str, new_content: str, ta
     return True, f"only the target function '{name}' changed"
 
 
-def _resolve_in_repo(rel_path: str) -> Path | None:
-    if not rel_path or Path(rel_path).is_absolute():
+def _resolve_in_repo(scope: RepoScope, rel_path: str) -> Path | None:
+    """`rel_path` inside the service's clone, or None if it is absolute, leaves the clone once
+    resolved (a link out of it included), or names a credential file or repository internals.
+    The same rules the read tools apply, so a path Tier 3 may not read is one it may not patch."""
+    resolved = repo_tool._resolve_in_repo(scope, rel_path)
+    if resolved is None:
         return None
-    try:
-        candidate = (REPO_ROOT / rel_path).resolve()
-        candidate.relative_to(REPO_ROOT)
-    except (OSError, ValueError):
+    if repo_tool.is_secret_path(scope, resolved) or repo_tool.is_secret_path(scope, Path(rel_path)):
         return None
-    return candidate
+    return resolved
 
 
-def read_committed(file_path: str) -> dict:
-    """The content of `file_path` as committed at HEAD, not as it sits in the
-    working tree.
+def read_committed(scope: RepoScope, file_path: str) -> dict:
+    """The content of `file_path` as committed on the base branch, not as it sits in the
+    working tree and not as whichever branch the clone has checked out.
 
-    Tier 3 applies its patch inside a worktree created from HEAD, so the diff
-    has to be computed against HEAD too. Diffing against the working tree
+    Tier 3 applies its patch inside a worktree cut from the base branch, so the diff
+    has to be computed against that branch too. Diffing against the working tree
     would drag any uncommitted local edit into the "actual" committed diff
     (and into the PR), which is both wrong and a way for unreviewed local
     changes to ride along.
     """
-    resolved = _resolve_in_repo(file_path)
+    resolved = _resolve_in_repo(scope, file_path)
     if resolved is None:
-        return {"status": "error", "error": f"'{file_path}' is outside the repository"}
-    rel = str(resolved.relative_to(REPO_ROOT)).replace("\\", "/")
+        return {"status": "error", "error": f"'{file_path}' is outside the repository, or is a protected file"}
+    base = scope.base_branch
+    if not config.is_safe_branch_name(base):
+        return {"status": "error", "error": f"the base branch {base!r} is not a plain branch name"}
+    rel = resolved.relative_to(scope.root).as_posix()
     try:
         result = subprocess.run(
-            ["git", "-C", str(REPO_ROOT), "show", f"HEAD:{rel}"],
+            ["git", "-c", f"core.hooksPath={os.devnull}", "-C", str(scope.root), "show", f"refs/heads/{base}:{rel}"],
             capture_output=True, text=True, encoding="utf-8", timeout=20, shell=False,
         )
     except (OSError, subprocess.SubprocessError) as exc:
         return {"status": "error", "error": f"{type(exc).__name__}: {exc}"}
     if result.returncode != 0:
-        return {"status": "error", "error": f"'{rel}' is not tracked at HEAD: {result.stderr.strip()}"}
+        return {"status": "error", "error": f"'{rel}' is not tracked on the base branch '{base}': {result.stderr.strip()}"}
     return {"status": "ok", "path": rel, "content": result.stdout}
 
 
-def generate_patch(file_path: str, new_content: str) -> dict:
-    """Diff `new_content` against the file currently on disk at `file_path`.
+def generate_patch(scope: RepoScope, file_path: str, new_content: str) -> dict:
+    """Diff `new_content` against `file_path` as committed on the service's base branch.
 
-    Refuses (as an error envelope, never raising) a path outside the repo, a
-    path that doesn't already exist (Tier 3 modifies one existing file, never
+    Refuses (as an error envelope, never raising) a path outside the clone or to a protected
+    file, a path that doesn't already exist (Tier 3 modifies one existing file, never
     creates one), a binary file, or content identical to what's already
     there. Everything else about whether the change is *acceptable* is
     validate_patch_scope's job, not this function's.
     """
-    resolved = _resolve_in_repo(file_path)
+    resolved = _resolve_in_repo(scope, file_path)
     if resolved is None:
-        return {"status": "error", "error": f"'{file_path}' is outside the repository"}
+        return {"status": "error", "error": f"'{file_path}' is outside the repository, or is a protected file"}
     if not resolved.exists() or not resolved.is_file():
         return {"status": "error", "error": f"'{file_path}' does not exist as a file in the repository"}
     if resolved.suffix.lower() in BINARY_EXTENSIONS:
         return {"status": "error", "error": f"'{file_path}' is a binary file"}
 
-    committed = read_committed(file_path)
+    committed = read_committed(scope, file_path)
     if committed.get("status") != "ok":
         return committed
     old_content = committed["content"]
@@ -387,7 +395,7 @@ def generate_patch(file_path: str, new_content: str) -> dict:
     if new_content == old_content:
         return {"status": "error", "error": "new_content is identical to the current file; nothing to patch"}
 
-    rel = str(resolved.relative_to(REPO_ROOT)).replace("\\", "/")
+    rel = resolved.relative_to(scope.root).as_posix()
     diff_lines = list(difflib.unified_diff(
         old_content.splitlines(keepends=True),
         new_content.splitlines(keepends=True),

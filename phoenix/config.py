@@ -87,6 +87,7 @@ class RepoSettings:
     install_command: str
     test_command: str
     lint_command: str | None
+    language: str = "python"  # the only language Tier 3 supports in v1.0
 
 
 @dataclass(frozen=True)
@@ -281,20 +282,45 @@ def _secret(env, name, path):
     return value
 
 
+_BRANCH_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$")
+SUPPORTED_LANGUAGE = "python"
+
+
+def is_safe_branch_name(name) -> bool:
+    """A plain branch name: no leading dash, no shell or ref syntax, nothing read as a range."""
+    return (
+        isinstance(name, str)
+        and bool(_BRANCH_NAME.fullmatch(name))
+        and ".." not in name
+        and "//" not in name
+        and not name.endswith(("/", ".", ".lock"))
+    )
+
+
 def _repo(node, path):
     node = _mapping(
         node, path,
         required=("path", "source_dir", "install_command", "test_command"),
-        optional=("base_branch", "lint_command"),
+        optional=("base_branch", "lint_command", "language"),
     )
+    language = _text(node.get("language", SUPPORTED_LANGUAGE), _join(path, "language")).lower()
+    if language != SUPPORTED_LANGUAGE:
+        raise ConfigError(
+            _join(path, "language"),
+            f"{language!r} is not supported: Phoenix v1.0 patches and tests Python repositories only",
+        )
+    base_branch = _text(node.get("base_branch", "main"), _join(path, "base_branch"))
+    if not is_safe_branch_name(base_branch):
+        raise ConfigError(_join(path, "base_branch"), f"{base_branch!r} is not a plain branch name")
     lint = node.get("lint_command")
     return RepoSettings(
         path=_text(node["path"], _join(path, "path")),
         source_dir=_text(node["source_dir"], _join(path, "source_dir")),
-        base_branch=_text(node.get("base_branch", "main"), _join(path, "base_branch")),
+        base_branch=base_branch,
         install_command=_text(node["install_command"], _join(path, "install_command")),
         test_command=_text(node["test_command"], _join(path, "test_command")),
         lint_command=None if lint is None else _text(lint, _join(path, "lint_command")),
+        language=language,
     )
 
 

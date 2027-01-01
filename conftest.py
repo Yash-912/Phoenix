@@ -59,12 +59,10 @@ def _no_database_url_leak(monkeypatch):
 
 # ---- a throwaway repository for the tests of the repository tools ----------------------------
 #
-# repo_tool and git_tool work on the clone named by a service's repo block; patch_tool,
-# worktree_tool, github_tool and test_runner_tool still work against a module-level REPO_ROOT,
-# which is Phoenix's own checkout until ticket 20 moves them. Their tests used to read the lab's
-# services/ directory from it. The lab now lives under examples/ and is unmaintained, so those
-# tests build their own small repository instead: a copy of phoenix/tools/sample_repo (three
-# small service apps) with a few commits and two test files that name the services.
+# Every Tier 3 tool works on the clone named by a service's repo block. Their tests used to read
+# the lab's services/ directory from Phoenix's own checkout. The lab now lives under examples/ and
+# is unmaintained, so those tests build their own small repository instead: a copy of
+# phoenix/tools/sample_repo (three small service apps) with a few commits and two test files.
 
 import shutil
 import subprocess
@@ -159,23 +157,30 @@ def write_phoenix_config(tmp_path, monkeypatch):
 def sample_repo(_sample_repo_template, tmp_path, monkeypatch, write_phoenix_config):
     """A fresh repository standing in for a user's clone, with three services configured against it.
 
-    The Tier 3 read tools (repository search, file read, git history) take their clone from the
-    service's repo block, so phoenix.yaml lists payment-service, worker-service and auth-service,
-    each with its own folder under services/ as the source folder. The patch, worktree, GitHub and
-    test-runner tools still compute a module-level REPO_ROOT (ticket 20 moves them), so those are
-    pointed at the clone as before.
+    Every Tier 3 tool (read and write) takes its clone from the service's repo block, so
+    phoenix.yaml lists payment-service, worker-service and auth-service, each with its own folder
+    under services/ as the source folder. Nothing is pointed at the clone by patching a module:
+    the tools are handed a RepoScope (see the sample_scope fixture). Only the folder the worktrees
+    are made in is redirected, to a temporary folder, so a test never leaves one in the real temp dir.
     """
     repo = (tmp_path / "repo").resolve()
     shutil.copytree(_sample_repo_template, repo)
 
-    from phoenix.tools import github_tool, patch_tool, test_runner_tool, worktree_tool
+    from phoenix.tools import worktree_tool
 
-    for module in (github_tool, patch_tool, test_runner_tool, worktree_tool):
-        monkeypatch.setattr(module, "REPO_ROOT", repo)
-    monkeypatch.setattr(worktree_tool, "WORKTREE_PARENT", repo / ".phoenix_worktrees")
-    monkeypatch.setattr(test_runner_tool, "TEST_DIR", repo / "phoenix")
+    monkeypatch.setattr(worktree_tool, "WORKTREE_PARENT", (tmp_path / "worktrees").resolve())
     write_phoenix_config({
         name: {"path": str(repo), "source_dir": f"services/{name}"}
         for name in ("payment-service", "worker-service", "auth-service")
     })
     return repo
+
+
+@pytest.fixture
+def sample_scope(sample_repo):
+    """The RepoScope of payment-service on the sample clone, as the tools get it from phoenix.yaml."""
+    from phoenix.tools import repo_tool
+
+    scope = repo_tool.scope_for_service("payment-service")
+    assert scope is not None and scope.root == sample_repo
+    return scope

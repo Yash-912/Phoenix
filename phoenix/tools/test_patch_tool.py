@@ -9,34 +9,34 @@ pytestmark = pytest.mark.usefixtures("sample_repo")
 PAYMENT_APP = "services/payment-service/app.py"
 
 
-def test_generate_patch_rejects_a_path_outside_the_repo():
-    result = patch_tool.generate_patch("../../etc/passwd", "x = 1\n")
+def test_generate_patch_rejects_a_path_outside_the_repo(sample_scope):
+    result = patch_tool.generate_patch(sample_scope, "../../etc/passwd", "x = 1\n")
 
     assert result["status"] == "error"
     assert "outside" in result["error"]
 
 
-def test_generate_patch_rejects_a_nonexistent_file():
-    result = patch_tool.generate_patch("services/payment-service/does_not_exist.py", "x = 1\n")
+def test_generate_patch_rejects_a_nonexistent_file(sample_scope):
+    result = patch_tool.generate_patch(sample_scope, "services/payment-service/does_not_exist.py", "x = 1\n")
 
     assert result["status"] == "error"
     assert "does not exist" in result["error"]
 
 
-def test_generate_patch_rejects_identical_content():
-    current = patch_tool.read_committed(PAYMENT_APP)["content"]
+def test_generate_patch_rejects_identical_content(sample_scope):
+    current = patch_tool.read_committed(sample_scope, PAYMENT_APP)["content"]
 
-    result = patch_tool.generate_patch(PAYMENT_APP, current)
+    result = patch_tool.generate_patch(sample_scope, PAYMENT_APP, current)
 
     assert result["status"] == "error"
     assert "identical" in result["error"]
 
 
-def test_generate_patch_produces_a_real_diff_for_a_real_change():
-    current = patch_tool.read_committed(PAYMENT_APP)["content"]
+def test_generate_patch_produces_a_real_diff_for_a_real_change(sample_scope):
+    current = patch_tool.read_committed(sample_scope, PAYMENT_APP)["content"]
     new_content = current.replace("SLOW_QUERY = False", "SLOW_QUERY = False  # tweak")
 
-    result = patch_tool.generate_patch(PAYMENT_APP, new_content)
+    result = patch_tool.generate_patch(sample_scope, PAYMENT_APP, new_content)
 
     assert result["status"] == "ok"
     assert result["file_path"] == PAYMENT_APP
@@ -490,12 +490,12 @@ def _scope_real(path: str, old: str, new: str) -> tuple[bool, str]:
     return _scope(path, old, new, target="_cache_store_unbounded")
 
 
-def test_the_module_docstring_rewrap_from_a_real_agent_patch_is_now_rejected():
+def test_the_module_docstring_rewrap_from_a_real_agent_patch_is_now_rejected(sample_scope):
     """The shape of the Scenario 3 patch that passed the old gate: the right
     eviction fix inside the target, plus a paragraph of the module docstring
     re-wrapped. The fix alone is accepted; with the re-wrap it is not."""
     path = "services/worker-service/app.py"
-    old = patch_tool.read_committed(path)["content"]
+    old = patch_tool.read_committed(sample_scope, path)["content"]
     unbounded = "    with _cache_lock:\n        _cache[job_id] = result\n"
     functional = old.replace(
         unbounded,

@@ -17,7 +17,8 @@ services:                           # a service that is not listed is invisible 
     repo:
       path: /repos/shop
       source_dir: orders
-      base_branch: main
+      base_branch: main             # Tier 3 patches a worktree cut from this branch
+      language: python              # optional; Python is the only language v1.0 supports
       install_command: pip install -r requirements.txt
       test_command: pytest
   - name: storefront
