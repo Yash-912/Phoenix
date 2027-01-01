@@ -1,7 +1,8 @@
 // Routing, loading and events. The views are pure; everything that touches the page is here.
 import { api } from "./api.js";
 import { toString } from "./html.js";
-import { decide, loadCredentials, saveCredentials } from "./approve.js";
+import { decide, loadCredentials, markGood, saveCredentials } from "./approve.js";
+import { renderMarkers } from "./views/markers.js";
 import { renderList } from "./views/list.js";
 import { renderDetail, renderNotFound } from "./views/detail.js";
 import { renderApprovals } from "./views/approvals.js";
@@ -25,6 +26,7 @@ function parseRoute() {
   if (detail) return { name: "detail", id: Number(detail[1]) };
   if (hash === "/approvals") return { name: "approvals" };
   if (hash === "/ignored") return { name: "ignored" };
+  if (hash === "/markers") return { name: "markers" };
   return { name: "list" };
 }
 
@@ -63,6 +65,7 @@ function titleFor(route, data) {
   if (route.name === "detail" && data.trace) return `${data.trace.incident.alertname} on ${data.trace.incident.service_name} · Phoenix`;
   if (route.name === "approvals") return "Approvals · Phoenix";
   if (route.name === "ignored") return "Ignored alerts · Phoenix";
+  if (route.name === "markers") return "Markers · Phoenix";
   return "Incidents · Phoenix";
 }
 
@@ -89,6 +92,9 @@ async function load(route) {
   if (route.name === "ignored") {
     return { ignored: (await api.ignored()).ignored };
   }
+  if (route.name === "markers") {
+    return { markers: (await api.markers()).markers };
+  }
   return { incidents: (await api.overview()).incidents };
 }
 
@@ -97,6 +103,7 @@ function view(route, data) {
   if (route.name === "detail") return renderDetail({ trace: data.trace, ui: state.ui, config: state.config, now });
   if (route.name === "approvals") return renderApprovals({ approvals: data.approvals, now });
   if (route.name === "ignored") return renderIgnored({ ignored: data.ignored, now });
+  if (route.name === "markers") return renderMarkers({ markers: data.markers, config: state.config, ui: state.ui, now });
   return renderList({ incidents: data.incidents, filter: state.filter, now });
 }
 
@@ -133,7 +140,7 @@ function rerender(animate = false) {
 
 window.addEventListener("hashchange", () => {
   // A different page starts with its own raw rows, its own message and its own folds.
-  state.ui = { ...state.ui, audit: null, auditLoading: false, auditError: "", decision: null, showAllSteps: false };
+  state.ui = { ...state.ui, audit: null, auditLoading: false, auditError: "", decision: null, markGood: null, showAllSteps: false };
   state.last = { key: "", data: null };
   state.focusNext = true;
   window.scrollTo(0, 0);
@@ -174,6 +181,22 @@ app.addEventListener("click", async (event) => {
 });
 
 app.addEventListener("submit", async (event) => {
+  const markForm = event.target.closest('form[data-action="mark-good-form"]');
+  if (markForm) {
+    event.preventDefault();
+    const approver = markForm.elements.approver.value;
+    const token = markForm.elements.token.value;
+    const markerId = Number(markForm.dataset.marker);
+    state.ui.creds = { approver, token };
+    saveCredentials(window.sessionStorage, state.ui.creds);
+    state.ui.markGood = { markerId, busy: true, message: "", ok: false };
+    rerender();
+    const result = await markGood(window.fetch.bind(window), { markerId, approver, token });
+    state.ui.markGood = { markerId, busy: false, message: result.message, ok: result.ok };
+    if (result.ok) await show({ force: true, animate: false });
+    else rerender();
+    return;
+  }
   const form = event.target.closest('form[data-action="decide-form"]');
   if (!form) return;
   event.preventDefault();

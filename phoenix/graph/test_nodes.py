@@ -949,24 +949,28 @@ def _no_action(monkeypatch) -> list[str]:
     return called
 
 
-def _deploy_target(monkeypatch, *, running_version: str, history: list[dict]) -> None:
+def _marker(marker_id: int, image: str, state: str = "unverified") -> dict:
+    return {"id": marker_id, "service": SERVICE, "timestamp": f"2026-10-02T08:0{marker_id}:00+00:00",
+            "image_tag": image, "git_commit": "abc", "config": {}, "state": state,
+            "previous_marker": None, "rolled_back_from": None}
+
+
+def _deploy_target(monkeypatch, *, running_image, history: list[dict]) -> None:
     """Pin what policy reads when it resolves a rollback target.
 
     Both reads are live by design -- the running container and the deployment
-    history are the two facts a rollback is allowed to trust -- so a test that
-    leaves them live is a test whose result depends on the lab.
+    markers are the two facts a rollback is allowed to trust -- so a test that
+    leaves them live is a test whose result depends on the environment.
+    `history` is oldest first.
     """
-    from phoenix.graph import remediation_policy
+    from phoenix.graph import marker_store, remediation_policy
 
     monkeypatch.setattr(
         remediation_policy,
         "get_container_state",
-        lambda name: {"Config": {"Labels": {"app.version": running_version}}},
+        lambda name: {"Config": {"Image": running_image}},
     )
-    monkeypatch.setattr(
-        "phoenix.graph.rollback_target.get_recent_deployments",
-        lambda service, limit=10: {"status": "ok", "deployments": history},
-    )
+    monkeypatch.setattr(marker_store, "recent_markers", lambda service, limit=10: list(reversed(history)))
 
 
 def _audit_rows(monkeypatch) -> list[dict]:
@@ -1040,48 +1044,58 @@ def test_the_attempt_cap_stops_a_misrouted_remediator_before_it_dispatches(monke
     assert "attempt" in update["escalation_reason"]
 
 
-def test_a_deploy_finding_calls_no_tool_when_history_offers_nothing_safe(monkeypatch):
-    """Both halves matter: nothing is deployed, and the run says so.
-
-    The stubs are not incidental. Policy resolves a deploy's target by reading the
-    live container and the deployment history, so without them this test's outcome
-    depended on what the lab happened to be running -- it passed only when the
-    container was already on the good artifact and resolution therefore refused.
-    """
+def test_a_deploy_finding_with_no_good_marker_escalates_and_calls_no_tool(monkeypatch):
+    """Both halves matter: nothing is deployed, and the run escalates with the reason."""
     called = _no_action(monkeypatch)
-    _deploy_target(monkeypatch, running_version="v18", history=[
-        {"image_tag": "v18", "timestamp": "2026-10-02T08:00:00+00:00", "config": {"regression": True}},
-    ])
+    monkeypatch.setitem(dispatch.TIER_2_DISPATCH, "rollback_deployment",
+                        lambda *a: pytest.fail("there is no target, so nothing may be deployed"))
+    _deploy_target(monkeypatch, running_image="shop/orders:v3", history=[_marker(1, "shop/orders:v3")])
+    rows = _audit_rows(monkeypatch)
 
     command = nodes.remediator_node(_remediator_state("deploy"))
     update = _update(command)
 
     assert called == []
     assert command.goto == END
-    assert update["status"] == "action_unavailable"
-    assert update.get("escalation_reason") is None
+    assert update["status"] == "escalated"
+    assert "no good marker" in update["escalation_reason"]
+    assert [r["event_type"] for r in rows] == ["rollback_refused_no_target"]
+
+
+def test_a_deploy_finding_whose_running_image_is_not_the_newest_marker_escalates_and_records_why(monkeypatch):
+    monkeypatch.setitem(dispatch.TIER_2_DISPATCH, "rollback_deployment",
+                        lambda *a: pytest.fail("the history is stale, so nothing may be deployed"))
+    _deploy_target(monkeypatch, running_image="shop/orders:hotfix", history=[
+        _marker(1, "shop/orders:v1", "good"), _marker(2, "shop/orders:v2")])
+    rows = _audit_rows(monkeypatch)
+
+    update = _update(nodes.remediator_node(_remediator_state("deploy", policy_mode="autonomous_lab")))
+
+    assert update["status"] == "escalated"
+    assert "shop/orders:hotfix" in update["escalation_reason"] and "shop/orders:v2" in update["escalation_reason"]
+    assert rows[0]["event_type"] == "rollback_refused_running_image_differs_from_newest"
+    assert rows[0]["detail"]["reason"] == update["escalation_reason"]
 
 
 def test_a_deploy_finding_with_a_safe_target_reaches_the_rollback(monkeypatch):
-    """The counterpart, so the test above cannot pass by the deploy category
+    """The counterpart, so the tests above cannot pass by the deploy category
     simply having stopped mapping to an action."""
     calls: list[dict] = []
     monkeypatch.setitem(
         dispatch.TIER_2_DISPATCH,
         "rollback_deployment",
         lambda service, *args: calls.append({"service": service, "args": args})
-        or {"status": "ok", "to_version": args[0]},
+        or {"status": "ok", "to_version": "shop/orders:v1"},
     )
-    _deploy_target(monkeypatch, running_version="v18", history=[
-        {"image_tag": "v18", "timestamp": "2026-10-02T08:00:00+00:00", "config": {"regression": True}},
-        {"image_tag": "v17", "timestamp": "2026-10-01T08:00:00+00:00", "config": {"regression": False}},
-    ])
+    _deploy_target(monkeypatch, running_image="shop/orders:v2", history=[
+        _marker(1, "shop/orders:v1", "good"), _marker(2, "shop/orders:v2")])
 
     command = nodes.remediator_node(_remediator_state("deploy", policy_mode="autonomous_lab"))
     update = _update(command)
 
-    assert calls == [{"service": SERVICE, "args": ("v17", "2026-10-02T08:00:00+00:00")}]
+    assert calls == [{"service": SERVICE, "args": ("1", "2")}]
     assert update["planned_action"]["action"] == "rollback_deployment"
+    assert update["planned_action"]["expected_version"] == "shop/orders:v1"
 
 
 def test_a_run_with_no_surviving_hypothesis_acts_on_nothing(monkeypatch):

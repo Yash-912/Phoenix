@@ -62,6 +62,9 @@ _Avoid_: healthy deploy, stable release
 A marker Phoenix rolled back from. It is never a rollback target again.
 _Avoid_: failed deploy
 
+**Rollback marker**:
+The marker Phoenix records itself after a deployment rollback: a copy of the target's image and config snapshot that names the marker it rolled back from. It starts unverified, and Phoenix never rolls back from it again.
+
 **Rollback target**:
 The newest good marker older than the suspect one, chosen by code and never by the model.
 _Avoid_: previous version, last release

@@ -6,7 +6,7 @@ import pytest
 from phoenix.graph import remediation_policy
 from phoenix.graph.config_rollback_target import ConfigRollbackTarget
 from phoenix.graph.remediation_policy import CATEGORY_ACTIONS, plan_action
-from phoenix.graph.rollback_target import RollbackTarget
+from phoenix.graph.rollback_target import RollbackRefusal, RollbackTarget
 from phoenix.graph.schemas import Hypothesis, ScoredHypothesis
 from phoenix.graph.state import AgentState
 
@@ -18,18 +18,19 @@ SERVICE = "checkout-service"
 NO_ACTION_CATEGORIES = ("network", "unknown", "slow_query")
 
 _DEPLOY_TARGET = RollbackTarget(
-    version="v17",
-    from_marker="2026-10-02T08:00:00+00:00",
-    from_version="v18",
-    reasoning="newest non-regression artifact is v17",
+    marker_id=4,
+    image="shop/orders:v2",
+    from_marker_id=5,
+    from_image="shop/orders:v3",
+    reasoning="marker 4 (shop/orders:v2) is the newest good marker older than marker 5 (shop/orders:v3)",
 )
 
 _CONFIG_TARGET = ConfigRollbackTarget(
     key="DB_POOL_SIZE",
     value="10",
-    from_marker="2026-10-02T08:00:00+00:00",
-    from_value="1",
-    reasoning="known-good DB_POOL_SIZE is 10",
+    marker_id=4,
+    from_marker_id=5,
+    reasoning="restore DB_POOL_SIZE from marker 4's snapshot, the newest good marker older than marker 5",
 )
 
 _TARGETS_BY_ACTION = {
@@ -100,18 +101,39 @@ def test_a_deploy_category_plans_a_rollback_of_the_last_good_artifact():
     assert plan.action == "rollback_deployment"
     assert plan.container == SERVICE
     assert plan.check == "deploy"
-    assert plan.args == ("v17", "2026-10-02T08:00:00+00:00")
-    assert "v17" in plan.reasoning
+    # Two marker ids as text, the target then the one rolled back from: never an image or a version.
+    assert plan.args == ("4", "5")
+    assert "marker 4" in plan.reasoning
 
 
-def test_a_deploy_category_with_nothing_safe_to_restore_refuses_to_act(monkeypatch):
-    monkeypatch.setattr(remediation_policy, "_resolve_tier_2_target", lambda action, service: None)
+def test_a_deploy_category_with_no_target_refuses_and_escalates(monkeypatch):
+    refusal = RollbackRefusal("no_target", "no good marker older than marker 5 exists for checkout-service")
+    monkeypatch.setattr(remediation_policy, "_resolve_tier_2_target", lambda action, service: refusal)
 
     plan = plan_action(_state("deploy"))
 
     assert plan.available is False
     assert plan.action is None
-    assert "no known-good artifact" in plan.reasoning
+    assert plan.escalation == "rollback_refused_no_target"
+    assert "no good marker older than marker 5" in plan.reasoning
+    assert "refusing rather than guessing" in plan.reasoning
+
+
+def test_every_refusal_code_escalates_under_its_own_name(monkeypatch):
+    for code in ("no_markers", "history_unreadable", "running_image_unreadable",
+                 "running_image_differs_from_newest", "already_rolled_back", "target_is_the_running_image"):
+        monkeypatch.setattr(remediation_policy, "_resolve_tier_2_target",
+                            lambda action, service, _c=code: RollbackRefusal(_c, "why"))
+
+        plan = plan_action(_state("deploy"))
+
+        assert plan.available is False and plan.escalation == f"rollback_refused_{code}"
+
+
+def test_a_config_category_plan_has_no_escalation_field_set_when_it_refuses(monkeypatch):
+    monkeypatch.setattr(remediation_policy, "_resolve_tier_2_target", lambda action, service: None)
+
+    assert plan_action(_state("config")).escalation is None
 
 
 def test_a_config_category_plans_a_rollback_of_the_known_good_value():
@@ -128,18 +150,33 @@ def test_a_config_category_plans_a_rollback_of_the_known_good_value():
     assert plan.action == "rollback_config"
     assert plan.container == SERVICE
     assert plan.check == "config"
-    assert plan.args == ("DB_POOL_SIZE", "10", "2026-10-02T08:00:00+00:00")
+    # The key, then the target and origin marker ids as text: never a value.
+    assert plan.args == ("DB_POOL_SIZE", "4", "5")
+    assert "10" not in plan.args
     assert "DB_POOL_SIZE" in plan.reasoning
 
 
-def test_a_config_category_with_nothing_safe_to_restore_refuses_to_act(monkeypatch):
-    monkeypatch.setattr(remediation_policy, "_resolve_tier_2_target", lambda action, service: None)
+def test_a_config_category_with_nothing_safe_to_restore_refuses_and_escalates(monkeypatch):
+    refusal = RollbackRefusal("no_target", "no good marker older than marker 5 exists for checkout-service")
+    monkeypatch.setattr(remediation_policy, "_resolve_tier_2_target", lambda action, service: refusal)
 
     plan = plan_action(_state("config"))
 
     assert plan.available is False
     assert plan.action is None
-    assert "no known-good value" in plan.reasoning
+    assert plan.escalation == "rollback_refused_no_target"
+    assert "refusing rather than guessing" in plan.reasoning
+
+
+def test_every_config_refusal_code_escalates_under_its_own_name(monkeypatch):
+    for code in ("key_not_listed", "no_single_config_key", "no_markers", "history_unreadable", "already_rolled_back",
+                 "no_target", "snapshot_missing_key", "snapshot_value_unusable", "already_at_target"):
+        monkeypatch.setattr(remediation_policy, "_resolve_tier_2_target",
+                            lambda action, service, _c=code: RollbackRefusal(_c, "why"))
+
+        plan = plan_action(_state("config"))
+
+        assert plan.available is False and plan.escalation == f"rollback_refused_{code}"
 
 
 def test_an_unmapped_category_says_a_later_phase_is_correct():

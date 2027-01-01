@@ -47,6 +47,33 @@ const REFUSALS = {
   503: "Approvals are switched off on the server.",
 };
 
+// Marks one unverified marker good, with the same name and token as an answer to an approval.
+// The server refuses a bad or already-good marker (409) and changes nothing.
+export async function markGood(fetchFn, { markerId, approver, token }) {
+  if (!approver.trim()) return { ok: false, status: 0, message: "Enter the name you are marking as." };
+  if (!token.trim()) return { ok: false, status: 0, message: "Enter the approval token." };
+  let response;
+  try {
+    response = await fetchFn(`/markers/${encodeURIComponent(markerId)}/mark-good`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token.trim()}` },
+      body: JSON.stringify({ approver: approver.trim() }),
+    });
+  } catch {
+    return { ok: false, status: 0, message: "Could not reach Phoenix." };
+  }
+  let body = null;
+  try {
+    body = await response.json();
+  } catch {
+    // an empty or non-JSON body: the status still says what happened
+  }
+  if (response.ok) return { ok: true, status: response.status, message: "Marked good under your name." };
+  const refusals = { ...REFUSALS, 404: "That marker no longer exists." };
+  const message = response.status === 409 ? detailText(body) || "Only an unverified marker can be marked good." : refusals[response.status] || detailText(body) || `The server answered ${response.status}.`;
+  return { ok: false, status: response.status, message };
+}
+
 // Returns { ok, message, status }. A refusal is a normal answer, not an exception: the
 // first answer wins, so "someone already answered" is something the person needs to read.
 export async function decide(fetchFn, { approvalId, decision, approver, token }) {

@@ -816,6 +816,12 @@ def remediator_node(state: AgentState) -> Command:
 
     plan = plan_action(state)
 
+    # A refusal the policy names is an escalation, not "no action applies": a deployment
+    # rollback that found no safe target, or could not trust its history, hands the
+    # incident to a person with the reason on the trail.
+    if plan.escalation is not None:
+        return _escalate(state, plan.escalation, plan.reasoning, plan.reasoning)
+
     # Before anything is read, restarted or handed to Tier 3: is there still a
     # symptom to act on? A finding with no action to take has nothing to refuse.
     top_category = state.hypotheses[0].hypothesis.category if state.hypotheses else None

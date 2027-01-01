@@ -22,9 +22,7 @@ PHOENIX = Path(__file__).resolve().parent
 INIT = PHOENIX / "db" / "init"
 
 # Module (path under phoenix/) -> the ticket that removes its chaos.lib dependency.
-CHAOS_LIB_ALLOWLIST = {
-    "tools/remediation_tool.py": "tickets 13-16 (actuator replaces chaos.lib.deployer), ticket 22 removes the constants",
-}
+CHAOS_LIB_ALLOWLIST: dict[str, str] = {}
 
 # Paths under phoenix/ the reference scan skips: canned dashboard data and the sample repo the tool tests build, both replaced by ticket 22.
 UNSCANNED_SAMPLE_DATA = ("api/fixtures/", "tools/sample_repo/")

@@ -28,9 +28,11 @@ def _observed(monkeypatch, tmp_path):
     monkeypatch.setattr(verification.time, "sleep", lambda s: None)
 
 
-def _container(started_at=STARTED_AFTER, labels=None):
-    return {"State": {"Status": "running", "StartedAt": started_at}, "Image": "sha256:x",
-            "Config": {"Labels": labels or {}}}
+def _container(started_at=STARTED_AFTER, labels=None, image=None):
+    config = {"Labels": labels or {}}
+    if image:
+        config["Image"] = image
+    return {"State": {"Status": "running", "StartedAt": started_at}, "Image": "sha256:x", "Config": config}
 
 
 # ---- memory queries are the configured ones ----------------------------------------------
@@ -124,7 +126,7 @@ def test_the_business_endpoint_is_the_configured_url(monkeypatch):
 
 def test_a_service_with_no_business_url_is_not_probed_and_the_deploy_check_is_inconclusive(monkeypatch):
     monkeypatch.setattr(verification.requests, "get", lambda *a, **k: pytest.fail("a request was made"))
-    monkeypatch.setattr(verification, "get_container_state", lambda name: _container(labels={"app.version": "r2"}))
+    monkeypatch.setattr(verification, "get_container_state", lambda name: _container(image="r2"))
 
     result = verification._probe_business_endpoint("ledger")
     outcome, _ = verification.run_check("deploy", "ledger", {}, ACTION_AT, "r2")
